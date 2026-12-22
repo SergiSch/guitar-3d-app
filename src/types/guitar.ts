@@ -56,7 +56,7 @@ export type PlaybackSpeed = 0.5 | 0.75 | 1
 /**
  * Presets de cámara disponibles para el visor 3D del mástil.
  */
-export type CameraPresetId = 'front' | 'player' | 'angled'
+export type CameraPresetId = 'front' | 'first-person' | 'back'
 
 export interface CameraPreset {
   id: CameraPresetId

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { GuitarNeck3D } from './components/GuitarNeck3D'
 import {
   CAMERA_PRESETS,
   CHORD_LIST,
@@ -65,8 +66,6 @@ export function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  const sortedFingers = [...activeChord.fingers].sort((a, b) => a.finger - b.finger)
-
   const pwaDotClass =
     pwaStatus.tone === 'offline'
       ? 'bg-amber-400'
@@ -84,7 +83,13 @@ export function App() {
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-inner"
             aria-hidden="true"
           >
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
               <rect x="4" y="3" width="16" height="18" rx="3" />
               <line x1="4" y1="8" x2="20" y2="8" />
               <line x1="9" y1="3" x2="9" y2="21" />
@@ -143,7 +148,7 @@ export function App() {
               <circle cx="12" cy="13" r="4" />
             </svg>
             <span className="text-zinc-400">Vista:</span>
-            <span className="text-zinc-50">{activeCamera.shortLabel}</span>
+            <span className="text-zinc-50">{activeCamera.label}</span>
           </div>
 
           {pwaStatus.needRefresh ? (
@@ -169,52 +174,41 @@ export function App() {
         </div>
       </header>
 
-      {/* Área central reservada para el visor 3D del mástil */}
+      {/* Área central: Visor 3D interactivo del mástil */}
       <main className="flex min-h-0 flex-1 p-2.5 sm:p-4">
         <section
           aria-label="Visor 3D del mástil"
-          className="relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-6"
+          className="relative flex min-h-0 flex-1 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950"
         >
-          {/* Cuadrícula sutil de estudio 3D */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 opacity-25"
-            style={{
-              backgroundImage:
-                'radial-gradient(circle at 50% 45%, rgba(255,255,255,0.08) 0%, transparent 62%), linear-gradient(to right, rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.05) 1px, transparent 1px)',
-              backgroundSize: '100% 100%, 48px 48px, 48px 48px',
-            }}
-          />
+          {/* Escena 3D interactiva a pantalla completa dentro del área central */}
+          <div className="absolute inset-0">
+            <GuitarNeck3D
+              chord={activeChord}
+              cameraPreset={activeCamera.id}
+              isPlaying={isPlaying}
+              speed={speed}
+            />
+          </div>
 
-          {/* Encabezado contextual dentro del visor */}
-          <div className="relative z-10 flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-baseline gap-3">
-              <span className="text-3xl font-black tracking-tight text-white sm:text-4xl">
+          {/* HUD superior flotante (no bloquea el arrastre táctil del 3D) */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-start justify-between gap-2 p-3 sm:p-4">
+            <div className="flex items-center gap-2.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/75 px-3.5 py-2 backdrop-blur-sm">
+              <span className="text-2xl font-black tracking-tight text-white sm:text-3xl">
                 {activeChord.id}
               </span>
-              <span className="text-base font-medium text-zinc-300 sm:text-lg">
-                {activeChord.name}
-              </span>
-              <span
-                className={`ml-1 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                  isPlaying
-                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
-                    : 'border-zinc-700 bg-zinc-900/90 text-zinc-400'
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    isPlaying ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'
-                  }`}
-                  aria-hidden="true"
-                />
-                {isPlaying ? `Reproduciendo · ${speed}x` : `En pausa · ${speed}x`}
-              </span>
+              <div className="leading-tight">
+                <p className="text-sm font-semibold text-zinc-200 sm:text-base">
+                  {activeChord.name}
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  {activeCamera.label} · {isPlaying ? `Reproduciendo ${speed}x` : `Pausa ${speed}x`}
+                </p>
+              </div>
             </div>
 
             {/* Estado rápido de las 6 cuerdas (6ª grave -> 1ª aguda) */}
             <div
-              className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/85 px-2.5 py-1.5"
+              className="flex items-center gap-1 rounded-2xl border border-zinc-800/90 bg-zinc-950/75 px-2.5 py-1.5 backdrop-blur-sm"
               aria-label="Estado de las seis cuerdas"
             >
               {ALL_STRINGS.map((str) => {
@@ -237,22 +231,15 @@ export function App() {
                     {fingerColor && fingerPlacement ? (
                       <span
                         className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-zinc-950 ${fingerColor.bgClass}`}
-                        title={`Dedo ${fingerPlacement.finger} (${fingerColor.label}) en traste ${fingerPlacement.fret}`}
                       >
                         {fingerPlacement.fret}
                       </span>
                     ) : isMuted ? (
-                      <span
-                        className="flex h-6 w-6 items-center justify-center rounded-full border border-rose-500/50 bg-rose-500/15 text-xs font-bold text-rose-300"
-                        title="Cuerda silenciada (no tocar)"
-                      >
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full border border-red-500/60 bg-red-500/20 text-xs font-bold text-red-300">
                         ×
                       </span>
                     ) : isOpen ? (
-                      <span
-                        className="flex h-6 w-6 items-center justify-center rounded-full border border-zinc-600 bg-zinc-900 text-xs font-bold text-zinc-100"
-                        title="Cuerda al aire"
-                      >
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full border border-emerald-400/70 bg-emerald-500/15 text-xs font-bold text-emerald-300">
                         ○
                       </span>
                     ) : null}
@@ -262,81 +249,35 @@ export function App() {
             </div>
           </div>
 
-          {/* Placeholder limpio central para el escenario 3D del mástil */}
-          <div className="relative z-10 mx-auto flex max-w-2xl flex-col items-center justify-center text-center">
-            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-zinc-700/80 bg-zinc-950/90 text-zinc-200 shadow-lg">
-              <svg
-                viewBox="0 0 24 24"
-                className="h-7 w-7"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                aria-hidden="true"
-              >
-                <path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z" />
-                <path d="m3 7 9 5 9-5" />
-                <path d="M12 22V12" />
-              </svg>
-            </div>
-
-            <h2 className="text-lg font-bold tracking-tight text-zinc-100 sm:text-xl">
-              Visor 3D del mástil
-            </h2>
-            <p className="mt-1 text-xs text-zinc-400 sm:text-sm">
-              Espacio reservado para el canvas interactivo 3D · Cámara:{' '}
-              <span className="font-semibold text-zinc-200">{activeCamera.label}</span>
-              <span className="hidden sm:inline"> ({activeCamera.description})</span>
-            </p>
-
-            {/* Resumen de digitación activa con la paleta fija de dedos */}
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              {sortedFingers.map((placement) => {
-                const color = FINGER_PALETTE[placement.finger]
-                return (
-                  <div
-                    key={`${placement.finger}-${placement.string}-${placement.fret}`}
-                    className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold sm:text-sm ${color.badgeClass}`}
-                  >
-                    <span
-                      className={`flex h-5 w-5 items-center justify-center rounded-full text-xs font-extrabold text-zinc-950 ${color.bgClass}`}
-                    >
-                      {placement.finger}
-                    </span>
-                    <span>
-                      {color.label}: Cuerda {placement.string} · Traste {placement.fret}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* Leyenda fija de paleta de dedos en el pie del visor */}
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-3 text-xs text-zinc-400">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-semibold text-zinc-300">Dedos:</span>
+          {/* HUD inferior flotante: leyenda fija de dedos y pista táctil */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 p-3 sm:p-4">
+            <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-3 py-1.5 text-xs text-zinc-300 backdrop-blur-sm">
+              <span className="font-semibold text-zinc-400">Dedos:</span>
               {FINGER_NUMBERS.map((num) => {
                 const spec = FINGER_PALETTE[num]
                 return (
                   <span key={num} className="inline-flex items-center gap-1.5">
                     <span
-                      className={`h-3 w-3 rounded-full ${spec.bgClass}`}
+                      className={`h-2.5 w-2.5 rounded-full ${spec.bgClass}`}
                       aria-hidden="true"
                     />
-                    <span className="font-medium text-zinc-200">
+                    <span className="font-semibold text-zinc-100">
                       {num} {spec.label}
-                    </span>
-                    <span className="hidden text-zinc-500 sm:inline">
-                      ({spec.colorName})
                     </span>
                   </span>
                 )
               })}
+              <span className="hidden text-zinc-600 sm:inline">|</span>
+              <span className="hidden items-center gap-1 text-emerald-300 sm:inline-flex">
+                <span>○</span> Al aire
+              </span>
+              <span className="hidden items-center gap-1 text-red-300 sm:inline-flex">
+                <span>×</span> Muteada
+              </span>
             </div>
 
-            <div className="hidden items-center gap-3 text-zinc-500 md:flex">
-              <span>○ Al aire</span>
-              <span>× Silenciada</span>
+            <div className="hidden rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-3 py-1.5 text-xs text-zinc-400 backdrop-blur-sm lg:block">
+              Arrastra para rotar · Pellizca o rueda para zoom
             </div>
           </div>
         </section>
@@ -416,7 +357,7 @@ export function App() {
             type="button"
             onClick={handleCycleCamera}
             aria-label={`Cambiar cámara. Vista actual: ${activeCamera.label}`}
-            className="flex h-14 min-w-[152px] items-center justify-center gap-2.5 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 text-base font-bold text-zinc-50 transition-colors hover:border-zinc-500 hover:bg-zinc-800 active:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 sm:min-w-[204px] sm:px-5"
+            className="flex h-14 min-w-[164px] items-center justify-center gap-2.5 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 text-base font-bold text-zinc-50 transition-colors hover:border-zinc-500 hover:bg-zinc-800 active:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 sm:min-w-[236px] sm:px-5"
           >
             <svg
               viewBox="0 0 24 24"
@@ -430,8 +371,8 @@ export function App() {
               <circle cx="12" cy="13" r="4" />
             </svg>
             <span className="hidden sm:inline">Cámara:</span>
-            <span className="rounded-lg bg-zinc-800 px-2 py-0.5 text-sm font-bold text-zinc-100">
-              {activeCamera.shortLabel}
+            <span className="rounded-lg bg-zinc-800 px-2.5 py-0.5 text-sm font-bold text-zinc-100">
+              {activeCamera.label}
             </span>
           </button>
         </div>
