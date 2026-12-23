@@ -11,10 +11,10 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['pwa-icon.svg', '_redirects'],
       manifest: {
-        name: 'Guitar 3D — Aprendizaje Visual de Guitarra Acústica',
+        name: 'Guitar 3D',
         short_name: 'Guitar 3D',
         description:
-          'Aplicación visual 3D interactiva para aprender acordes de guitarra acústica en tablet y laptop.',
+          'Aplicación visual 3D interactiva para aprender acordes de guitarra acústica con afinador y patrones de rasgueo.',
         lang: 'es',
         theme_color: '#09090b',
         background_color: '#09090b',
@@ -45,4 +45,30 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    chunkSizeWarningLimit: 800,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-vendor',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'three-vendor',
+              test: /[\\/]node_modules[\\/]three[\\/]/,
+              priority: 25,
+            },
+            {
+              name: 'r3f-vendor',
+              test: /[\\/]node_modules[\\/](@react-three|three-stdlib|camera-controls|troika-|suspend-react|its-fine|zustand|use-sync-external-store)[\\/]/,
+              priority: 20,
+            },
+          ],
+        },
+      },
+    },
+  },
 })

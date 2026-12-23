@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { ChordDiagram2D } from './components/ChordDiagram2D'
-import { GuitarNeck3D } from './components/GuitarNeck3D'
 import { StrummingPattern } from './components/StrummingPattern'
 import { TunerPanel } from './components/TunerPanel'
 import {
@@ -16,7 +15,40 @@ import { useChordPlayback } from './hooks/useChordPlayback'
 import { usePwaStatus } from './hooks/usePwaStatus'
 import type { StringNumber } from './types/guitar'
 
+const GuitarNeck3D = lazy(() => import('./components/GuitarNeck3D'))
+
 const ALL_STRINGS: readonly StringNumber[] = [6, 5, 4, 3, 2, 1]
+
+function NeckViewerSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex h-full w-full flex-col items-center justify-center gap-4 bg-zinc-950 px-6"
+    >
+      {/* Silueta ligera tipo skeleton del mástil */}
+      <div className="relative h-24 w-full max-w-2xl overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-900/70">
+        <div className="absolute inset-y-0 left-10 w-2 bg-zinc-700/70" />
+        <div className="flex h-full flex-col justify-evenly px-4 opacity-50">
+          <div className="h-[2px] w-full animate-pulse rounded bg-zinc-700" />
+          <div className="h-[2px] w-full animate-pulse rounded bg-zinc-700" />
+          <div className="h-[1.5px] w-full animate-pulse rounded bg-zinc-700" />
+          <div className="h-[1.5px] w-full animate-pulse rounded bg-zinc-700" />
+          <div className="h-px w-full animate-pulse rounded bg-zinc-700" />
+          <div className="h-px w-full animate-pulse rounded bg-zinc-700" />
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2.5 text-xs font-semibold text-zinc-400 sm:text-sm">
+        <span
+          className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-700 border-t-emerald-400"
+          aria-hidden="true"
+        />
+        <span>Inicializando visor 3D del mástil...</span>
+      </div>
+    </div>
+  )
+}
 
 export function App() {
   const [cameraIndex, setCameraIndex] = useState<number>(0)
@@ -125,7 +157,14 @@ export function App() {
         : 'bg-emerald-400'
 
   return (
-    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-50 select-none">
+    <div
+      className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-50 select-none"
+      style={{
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
       {/* Barra superior compacta */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-950/95 px-3 py-2 sm:px-5">
         {/* Identidad compacta */}
@@ -230,6 +269,31 @@ export function App() {
             <span className="text-zinc-400">Vista:</span>
             <span className="text-zinc-50">{activeCamera.label}</span>
           </div>
+
+          {pwaStatus.canInstall && (
+            <button
+              type="button"
+              onClick={() => void pwaStatus.installApp()}
+              aria-label="Instalar Guitar 3D como aplicación"
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-600 bg-zinc-100 px-3 py-1.5 text-xs font-bold text-zinc-950 transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-4 w-4 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span className="hidden sm:inline">Instalar</span>
+            </button>
+          )}
 
           {pwaStatus.needRefresh ? (
             <button
@@ -382,17 +446,19 @@ export function App() {
           aria-label="Visor 3D del mástil"
           className="relative flex min-h-0 flex-1 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950"
         >
-          {/* Escena 3D interactiva a pantalla completa dentro del área central */}
+          {/* Escena 3D interactiva cargada de forma diferida con Suspense */}
           <div className="absolute inset-0">
-            <GuitarNeck3D
-              chord={activeChord}
-              previousChord={previousChord}
-              transitionKey={transitionKey}
-              cameraPreset={activeCamera.id}
-              isPlaying={isPlaying}
-              speed={speed}
-              currentBeat={currentBeat}
-            />
+            <Suspense fallback={<NeckViewerSkeleton />}>
+              <GuitarNeck3D
+                chord={activeChord}
+                previousChord={previousChord}
+                transitionKey={transitionKey}
+                cameraPreset={activeCamera.id}
+                isPlaying={isPlaying}
+                speed={speed}
+                currentBeat={currentBeat}
+              />
+            </Suspense>
           </div>
 
           {/* HUD superior flotante (no bloquea el arrastre táctil del 3D) */}

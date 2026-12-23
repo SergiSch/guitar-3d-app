@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
+
+interface BeforeInstallPromptEvent extends Event {
+  readonly platforms: string[]
+  readonly userChoice: Promise<{
+    outcome: 'accepted' | 'dismissed'
+    platform: string
+  }>
+  prompt: () => Promise<void>
+}
 
 export type PwaStatusTone = 'ready' | 'update' | 'offline' | 'active'
 
@@ -8,6 +17,8 @@ export interface PwaStatus {
   tone: PwaStatusTone
   needRefresh: boolean
   isOnline: boolean
+  canInstall: boolean
+  installApp: () => Promise<void>
   applyUpdate: () => void
 }
 
@@ -21,6 +32,8 @@ export function usePwaStatus(): PwaStatus {
     }
     return window.matchMedia('(display-mode: standalone)').matches
   })
+  const [deferredPrompt, setDeferredPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null)
 
   const {
     offlineReady: [offlineReady],
@@ -32,8 +45,20 @@ export function usePwaStatus(): PwaStatus {
     const handleOnline = () => setIsOnline(true)
     const handleOffline = () => setIsOnline(false)
 
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault()
+      setDeferredPrompt(event as BeforeInstallPromptEvent)
+    }
+
+    const handleAppInstalled = () => {
+      setDeferredPrompt(null)
+      setIsStandalone(true)
+    }
+
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+    window.addEventListener('appinstalled', handleAppInstalled)
 
     const mediaQuery = window.matchMedia?.('(display-mode: standalone)')
     const handleDisplayModeChange = (event: MediaQueryListEvent) => {
@@ -45,13 +70,26 @@ export function usePwaStatus(): PwaStatus {
     return () => {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+      window.removeEventListener('appinstalled', handleAppInstalled)
       mediaQuery?.removeEventListener('change', handleDisplayModeChange)
     }
   }, [])
 
-  const applyUpdate = () => {
+  const applyUpdate = useCallback(() => {
     void updateServiceWorker(true)
-  }
+  }, [updateServiceWorker])
+
+  const installApp = useCallback(async () => {
+    if (!deferredPrompt) return
+    await deferredPrompt.prompt()
+    const choice = await deferredPrompt.userChoice
+    if (choice.outcome === 'accepted') {
+      setDeferredPrompt(null)
+    }
+  }, [deferredPrompt])
+
+  const canInstall = !isStandalone && deferredPrompt !== null
 
   if (!isOnline) {
     return {
@@ -59,6 +97,8 @@ export function usePwaStatus(): PwaStatus {
       tone: 'offline',
       needRefresh,
       isOnline,
+      canInstall,
+      installApp,
       applyUpdate,
     }
   }
@@ -69,6 +109,8 @@ export function usePwaStatus(): PwaStatus {
       tone: 'update',
       needRefresh,
       isOnline,
+      canInstall,
+      installApp,
       applyUpdate,
     }
   }
@@ -79,6 +121,8 @@ export function usePwaStatus(): PwaStatus {
       tone: 'ready',
       needRefresh,
       isOnline,
+      canInstall: false,
+      installApp,
       applyUpdate,
     }
   }
@@ -89,6 +133,8 @@ export function usePwaStatus(): PwaStatus {
       tone: 'ready',
       needRefresh,
       isOnline,
+      canInstall,
+      installApp,
       applyUpdate,
     }
   }
@@ -98,6 +144,8 @@ export function usePwaStatus(): PwaStatus {
     tone: 'active',
     needRefresh,
     isOnline,
+    canInstall,
+    installApp,
     applyUpdate,
   }
 }
