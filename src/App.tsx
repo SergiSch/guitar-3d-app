@@ -3,33 +3,52 @@ import { GuitarNeck3D } from './components/GuitarNeck3D'
 import {
   CAMERA_PRESETS,
   CHORD_LIST,
-  CHORDS,
   FINGER_NUMBERS,
   FINGER_PALETTE,
   PLAYBACK_SPEEDS,
   STRING_TUNING,
 } from './data/chords'
+import { useChordPlayback } from './hooks/useChordPlayback'
 import { usePwaStatus } from './hooks/usePwaStatus'
-import type { ChordId, PlaybackSpeed, StringNumber } from './types/guitar'
+import type { StringNumber } from './types/guitar'
 
 const ALL_STRINGS: readonly StringNumber[] = [6, 5, 4, 3, 2, 1]
 
 export function App() {
-  const [selectedChordId, setSelectedChordId] = useState<ChordId>('Em')
-  const [isPlaying, setIsPlaying] = useState<boolean>(false)
-  const [speed, setSpeed] = useState<PlaybackSpeed>(1)
   const [cameraIndex, setCameraIndex] = useState<number>(0)
 
+  const playback = useChordPlayback()
   const pwaStatus = usePwaStatus()
-  const activeChord = CHORDS[selectedChordId]
+
+  const {
+    progression,
+    currentStepIndex,
+    activeChordId,
+    activeChord,
+    previousChord,
+    nextChordId,
+    nextChord,
+    transitionKey,
+    isPlaying,
+    speed,
+    bpm,
+    currentBeat,
+    beatsPerChord,
+    isMuted,
+    togglePlay,
+    setSpeed,
+    selectChord,
+    selectStep,
+    toggleMute,
+    reset,
+  } = playback
+
   const activeCamera = CAMERA_PRESETS[cameraIndex]
+  const nextStepIndex = (currentStepIndex + 1) % progression.length
+  const beatNumbers = Array.from({ length: beatsPerChord }, (_, idx) => idx + 1)
 
   const handleCycleCamera = () => {
     setCameraIndex((prev) => (prev + 1) % CAMERA_PRESETS.length)
-  }
-
-  const handleTogglePlayback = () => {
-    setIsPlaying((prev) => !prev)
   }
 
   useEffect(() => {
@@ -47,24 +66,35 @@ export function App() {
 
       if (event.code === 'Space' && target?.tagName !== 'BUTTON') {
         event.preventDefault()
-        setIsPlaying((prev) => !prev)
+        togglePlay()
         return
       }
 
-      if (event.key.toLowerCase() === 'c') {
+      const key = event.key.toLowerCase()
+      if (key === 'c') {
         setCameraIndex((prev) => (prev + 1) % CAMERA_PRESETS.length)
+        return
+      }
+
+      if (key === 'm') {
+        toggleMute()
+        return
+      }
+
+      if (key === 'r') {
+        reset()
         return
       }
 
       const chordIdx = Number(event.key) - 1
       if (chordIdx >= 0 && chordIdx < CHORD_LIST.length) {
-        setSelectedChordId(CHORD_LIST[chordIdx].id)
+        selectChord(CHORD_LIST[chordIdx].id)
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [togglePlay, toggleMute, reset, selectChord])
 
   const pwaDotClass =
     pwaStatus.tone === 'offline'
@@ -100,7 +130,7 @@ export function App() {
           </div>
           <div className="hidden leading-tight md:block">
             <h1 className="text-sm font-bold tracking-tight text-zinc-50">Guitar 3D</h1>
-            <p className="text-xs text-zinc-400">Acústica · Estudio Visual</p>
+            <p className="text-xs text-zinc-400">Acústica · Práctica Guiada</p>
           </div>
         </div>
 
@@ -110,12 +140,12 @@ export function App() {
           className="flex min-w-0 items-center gap-1 overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-900/90 p-1"
         >
           {CHORD_LIST.map((chord) => {
-            const isSelected = chord.id === selectedChordId
+            const isSelected = chord.id === activeChordId
             return (
               <button
                 key={chord.id}
                 type="button"
-                onClick={() => setSelectedChordId(chord.id)}
+                onClick={() => selectChord(chord.id)}
                 aria-pressed={isSelected}
                 aria-label={`Acorde ${chord.id} (${chord.name})`}
                 className={`flex min-h-[44px] min-w-[52px] shrink-0 items-center justify-center rounded-xl px-3 text-base font-bold tracking-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 sm:min-w-[62px] sm:text-lg ${
@@ -174,8 +204,98 @@ export function App() {
         </div>
       </header>
 
+      {/* Tira compacta de progresión guiada (acorde actual, siguiente y reiniciar) */}
+      <section
+        aria-label="Progresión de práctica"
+        className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800/80 bg-zinc-900/60 px-3 py-1.5 sm:px-5"
+      >
+        <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
+          <span className="hidden shrink-0 text-xs font-semibold tracking-wide text-zinc-400 uppercase md:inline">
+            Progresión
+          </span>
+
+          <ol className="flex items-center gap-1">
+            {progression.map((chordId, idx) => {
+              const isCurrent = idx === currentStepIndex
+              const isNext = idx === nextStepIndex
+              return (
+                <li key={`${chordId}-${idx}`} className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => selectStep(idx)}
+                    aria-current={isCurrent ? 'step' : undefined}
+                    className={`flex min-h-[34px] min-w-[44px] items-center justify-center rounded-lg border px-2.5 text-xs font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 sm:text-sm ${
+                      isCurrent
+                        ? 'border-emerald-400/80 bg-emerald-500/20 text-emerald-200 shadow-sm'
+                        : isNext
+                          ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                          : 'border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                    }`}
+                    title={
+                      isCurrent
+                        ? `Actual: ${chordId}`
+                        : isNext
+                          ? `Siguiente: ${chordId}`
+                          : `Saltar a ${chordId}`
+                    }
+                  >
+                    {chordId}
+                  </button>
+                  {idx < progression.length - 1 && (
+                    <span className="text-xs text-zinc-600" aria-hidden="true">
+                      →
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+
+        {/* Resumen Actual -> Siguiente + botón Reiniciar */}
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="hidden items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-1 text-xs sm:flex">
+            <span className="text-zinc-400">Actual:</span>
+            <span className="font-bold text-emerald-300">{activeChordId}</span>
+            <span className="text-zinc-600" aria-hidden="true">
+              →
+            </span>
+            <span className="text-zinc-400">Siguiente:</span>
+            <span className="font-bold text-amber-300">
+              {nextChordId}
+              <span className="hidden font-normal text-zinc-400 xl:inline">
+                {' '}
+                ({nextChord.name})
+              </span>
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={reset}
+            aria-label="Reiniciar progresión desde el principio"
+            className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-zinc-100 transition-colors hover:border-zinc-500 hover:bg-zinc-800 active:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-4 w-4 text-zinc-300"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+            <span>Reiniciar</span>
+          </button>
+        </div>
+      </section>
+
       {/* Área central: Visor 3D interactivo del mástil */}
-      <main className="flex min-h-0 flex-1 p-2.5 sm:p-4">
+      <main className="flex min-h-0 flex-1 p-2.5 sm:p-3.5">
         <section
           aria-label="Visor 3D del mástil"
           className="relative flex min-h-0 flex-1 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950"
@@ -184,9 +304,12 @@ export function App() {
           <div className="absolute inset-0">
             <GuitarNeck3D
               chord={activeChord}
+              previousChord={previousChord}
+              transitionKey={transitionKey}
               cameraPreset={activeCamera.id}
               isPlaying={isPlaying}
               speed={speed}
+              currentBeat={currentBeat}
             />
           </div>
 
@@ -201,7 +324,10 @@ export function App() {
                   {activeChord.name}
                 </p>
                 <p className="text-[11px] text-zinc-400">
-                  {activeCamera.label} · {isPlaying ? `Reproduciendo ${speed}x` : `Pausa ${speed}x`}
+                  {activeCamera.label} ·{' '}
+                  {isPlaying
+                    ? `Pulso ${currentBeat}/${beatsPerChord} · ${bpm} BPM`
+                    : `Pausa · ${bpm} BPM`}
                 </p>
               </div>
             </div>
@@ -283,15 +409,15 @@ export function App() {
         </section>
       </main>
 
-      {/* Barra inferior táctil con controles grandes */}
+      {/* Barra inferior táctil: Play/Pausa, metrónomo visual, velocidad, audio y cámara */}
       <footer className="shrink-0 border-t border-zinc-800 bg-zinc-950/95 px-3 py-2.5 sm:px-5 sm:py-3">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 lg:flex-nowrap">
           {/* Play / Pausa */}
           <button
             type="button"
-            onClick={handleTogglePlayback}
+            onClick={togglePlay}
             aria-pressed={isPlaying}
-            className={`flex h-14 min-w-[144px] items-center justify-center gap-2.5 rounded-2xl px-5 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 sm:min-w-[184px] sm:px-6 sm:text-lg ${
+            className={`flex h-14 min-w-[132px] items-center justify-center gap-2 rounded-2xl px-4 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 sm:min-w-[154px] sm:px-5 sm:text-lg ${
               isPlaying
                 ? 'border border-amber-400/70 bg-amber-400 text-zinc-950 hover:bg-amber-300 active:bg-amber-500 focus-visible:outline-amber-300'
                 : 'border border-emerald-400/70 bg-emerald-500 text-zinc-950 hover:bg-emerald-400 active:bg-emerald-600 focus-visible:outline-emerald-300'
@@ -301,7 +427,7 @@ export function App() {
               <>
                 <svg
                   viewBox="0 0 24 24"
-                  className="h-6 w-6 fill-current"
+                  className="h-5 w-5 fill-current sm:h-6 sm:w-6"
                   aria-hidden="true"
                 >
                   <rect x="6" y="4" width="4" height="16" rx="1" />
@@ -313,7 +439,7 @@ export function App() {
               <>
                 <svg
                   viewBox="0 0 24 24"
-                  className="h-6 w-6 fill-current"
+                  className="h-5 w-5 fill-current sm:h-6 sm:w-6"
                   aria-hidden="true"
                 >
                   <path d="M6.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8Z" />
@@ -323,13 +449,47 @@ export function App() {
             )}
           </button>
 
+          {/* Metrónomo visual de compás 4/4 + BPM */}
+          <div
+            role="status"
+            aria-label={`Metrónomo visual: tiempo ${currentBeat} de ${beatsPerChord} a ${bpm} BPM`}
+            className="flex h-14 items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 px-3.5"
+          >
+            <div className="flex items-center gap-1.5">
+              {beatNumbers.map((beat) => {
+                const isActiveBeat = isPlaying && currentBeat === beat
+                const isAccentBeat = beat === 1
+                return (
+                  <span
+                    key={beat}
+                    className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-extrabold transition-all duration-100 ${
+                      isActiveBeat
+                        ? isAccentBeat
+                          ? 'scale-110 bg-emerald-400 text-zinc-950 shadow-[0_0_14px_rgba(52,211,153,0.75)]'
+                          : 'scale-105 bg-zinc-100 text-zinc-950 shadow-[0_0_10px_rgba(244,244,245,0.5)]'
+                        : isAccentBeat
+                          ? 'border border-emerald-500/40 bg-zinc-950 text-emerald-300/80'
+                          : 'border border-zinc-700 bg-zinc-950 text-zinc-500'
+                    }`}
+                  >
+                    {beat}
+                  </span>
+                )
+              })}
+            </div>
+            <div className="hidden leading-tight sm:block">
+              <p className="text-xs font-bold text-zinc-200">{bpm} BPM</p>
+              <p className="text-[10px] font-medium text-zinc-400">Compás 4/4</p>
+            </div>
+          </div>
+
           {/* Selector táctil de velocidad 0.5x / 0.75x / 1x */}
           <div
             role="group"
             aria-label="Velocidad de reproducción"
             className="flex h-14 items-center gap-1 rounded-2xl border border-zinc-800 bg-zinc-900 p-1.5"
           >
-            <span className="hidden px-2.5 text-xs font-semibold tracking-wide text-zinc-400 uppercase md:inline">
+            <span className="hidden px-2 text-xs font-semibold tracking-wide text-zinc-400 uppercase xl:inline">
               Velocidad
             </span>
             {PLAYBACK_SPEEDS.map((option) => {
@@ -340,7 +500,7 @@ export function App() {
                   type="button"
                   onClick={() => setSpeed(option)}
                   aria-pressed={isActive}
-                  className={`flex h-full min-w-[64px] items-center justify-center rounded-xl px-3 text-base font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 sm:min-w-[78px] ${
+                  className={`flex h-full min-w-[58px] items-center justify-center rounded-xl px-2.5 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 sm:min-w-[68px] sm:text-base ${
                     isActive
                       ? 'bg-zinc-50 text-zinc-950 shadow-sm'
                       : 'text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50 active:bg-zinc-700'
@@ -352,12 +512,59 @@ export function App() {
             })}
           </div>
 
+          {/* Botón táctil Mute / Unmute de audio Web Audio */}
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-pressed={isMuted}
+            aria-label={isMuted ? 'Activar sonido del metrónomo y rasgueo' : 'Silenciar sonido'}
+            title={isMuted ? 'Audio silenciado (pulsar para activar)' : 'Audio activo (pulsar para silenciar)'}
+            className={`flex h-14 min-w-[56px] items-center justify-center gap-2 rounded-2xl border px-3.5 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 xl:min-w-[116px] ${
+              isMuted
+                ? 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
+                : 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+            }`}
+          >
+            {isMuted ? (
+              <svg
+                viewBox="0 0 24 24"
+                className="h-5 w-5 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </svg>
+            ) : (
+              <svg
+                viewBox="0 0 24 24"
+                className="h-5 w-5 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            )}
+            <span className="hidden xl:inline">{isMuted ? 'Silencio' : 'Sonido'}</span>
+          </button>
+
           {/* Botón táctil para cambiar cámara */}
           <button
             type="button"
             onClick={handleCycleCamera}
             aria-label={`Cambiar cámara. Vista actual: ${activeCamera.label}`}
-            className="flex h-14 min-w-[164px] items-center justify-center gap-2.5 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 text-base font-bold text-zinc-50 transition-colors hover:border-zinc-500 hover:bg-zinc-800 active:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 sm:min-w-[236px] sm:px-5"
+            className="flex h-14 min-w-[152px] items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 px-3.5 text-sm font-bold text-zinc-50 transition-colors hover:border-zinc-500 hover:bg-zinc-800 active:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 sm:min-w-[208px] sm:px-4 sm:text-base"
           >
             <svg
               viewBox="0 0 24 24"
@@ -371,7 +578,7 @@ export function App() {
               <circle cx="12" cy="13" r="4" />
             </svg>
             <span className="hidden sm:inline">Cámara:</span>
-            <span className="rounded-lg bg-zinc-800 px-2.5 py-0.5 text-sm font-bold text-zinc-100">
+            <span className="rounded-lg bg-zinc-800 px-2 py-0.5 text-xs font-bold text-zinc-100 sm:text-sm">
               {activeCamera.label}
             </span>
           </button>

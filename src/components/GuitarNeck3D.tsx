@@ -2,7 +2,7 @@ import { OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { type ComponentRef, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { FINGER_PALETTE } from '../data/chords'
+import { FINGER_NUMBERS, FINGER_PALETTE } from '../data/chords'
 import type {
   CameraPresetId,
   ChordDefinition,
@@ -14,9 +14,12 @@ import type {
 
 export interface GuitarNeck3DProps {
   chord: ChordDefinition
+  previousChord: ChordDefinition | null
+  transitionKey: number
   cameraPreset: CameraPresetId
   isPlaying: boolean
   speed: PlaybackSpeed
+  currentBeat: number
 }
 
 // Dimensiones del mástil en unidades de escena (eje X = largo, eje Y = ancho, eje +Z = frente del diapasón)
@@ -338,41 +341,192 @@ function computeCylinderTransform(
   }
 }
 
-interface FingerMarkerMeshProps {
-  placement: FingerPlacement
-  texture: THREE.CanvasTexture | null
-  isPlaying: boolean
-  speed: PlaybackSpeed
-}
-
-function FingerMarkerMesh({
-  placement,
-  texture,
-  isPlaying,
-  speed,
-}: FingerMarkerMeshProps) {
-  const groupRef = useRef<THREE.Group>(null)
-  const colorSpec = FINGER_PALETTE[placement.finger]
-
+function getPlacementCoordinates(
+  placement: FingerPlacement,
+): [number, number, number] {
   const x = getFretCenterX(placement.fret, 0.55)
   const y = getStringYAtX(placement.string, x)
   const z = getStringZAtX(x) + 0.045
+  return [x, y, z]
+}
+
+interface AnimatedFingerMarkerProps {
+  finger: FingerNumber
+  placement: FingerPlacement | undefined
+  previousPlacement: FingerPlacement | undefined
+  transitionKey: number
+  texture: THREE.CanvasTexture | null
+  isPlaying: boolean
+  speed: PlaybackSpeed
+  currentBeat: number
+}
+
+function AnimatedFingerMarker({
+  finger,
+  placement,
+  previousPlacement,
+  transitionKey,
+  texture,
+  isPlaying,
+  speed,
+  currentBeat,
+}: AnimatedFingerMarkerProps) {
+  const groupRef = useRef<THREE.Group>(null)
+  const bodyMatRef = useRef<THREE.MeshStandardMaterial>(null)
+  const haloMeshRef = useRef<THREE.Mesh>(null)
+  const haloMatRef = useRef<THREE.MeshBasicMaterial>(null)
+
+  const colorSpec = FINGER_PALETTE[finger]
+
+  const initialPos = useMemo<[number, number, number]>(() => {
+    if (placement) return getPlacementCoordinates(placement)
+    return [getFretCenterX(2, 0.55), 0, 0.34]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const currentPosRef = useRef<THREE.Vector3>(new THREE.Vector3(...initialPos))
+  const targetPosRef = useRef<THREE.Vector3>(new THREE.Vector3(...initialPos))
+  const isActiveRef = useRef<boolean>(Boolean(placement))
+  const scaleRef = useRef<number>(placement ? 1 : 0)
+  const highlightRef = useRef<number>(0)
+  const travelStartDistRef = useRef<number>(0)
+
+  useEffect(() => {
+    if (placement) {
+      const [tx, ty, tz] = getPlacementCoordinates(placement)
+      const wasActive = isActiveRef.current
+      isActiveRef.current = true
+      targetPosRef.current.set(tx, ty, tz)
+
+      if (!wasActive) {
+        // El dedo entra al diapasón: desciende limpiamente desde arriba del traste
+        currentPosRef.current.set(tx, ty, tz + 0.28)
+        travelStartDistRef.current = 0
+      } else {
+        // El dedo ya estaba apoyado: desliza suavemente hacia su nueva cuerda/traste
+        travelStartDistRef.current = Math.hypot(
+          tx - currentPosRef.current.x,
+          ty - currentPosRef.current.y,
+        )
+      }
+
+      if (transitionKey > 0) {
+        const changedPosition =
+          !previousPlacement ||
+          previousPlacement.string !== placement.string ||
+          previousPlacement.fret !== placement.fret
+        if (changedPosition) {
+          highlightRef.current = 1
+        }
+      }
+    } else {
+      isActiveRef.current = false
+      highlightRef.current = 0
+      travelStartDistRef.current = 0
+      targetPosRef.current.set(
+        currentPosRef.current.x,
+        currentPosRef.current.y,
+        0.34,
+      )
+    }
+  }, [placement, previousPlacement, transitionKey])
 
   useFrame((state, delta) => {
-    if (!groupRef.current) return
-    const pulse = isPlaying
-      ? 1 + Math.sin(state.clock.elapsedTime * 5.2 * speed + placement.finger) * 0.045
-      : 1
-    const nextScale = THREE.MathUtils.damp(groupRef.current.scale.x, pulse, 10, delta)
-    groupRef.current.scale.setScalar(nextScale)
+    const group = groupRef.current
+    if (!group) return
+
+    const dt = Math.min(delta, 0.05)
+
+    // Interpolación suave de posición (más pausada a 0.5x para seguir visualmente el dedo)
+    const moveAlpha = 1 - Math.exp(-(6.5 + speed * 4.0) * dt)
+    currentPosRef.current.lerp(targetPosRef.current, moveAlpha)
+
+    // Pequeño arco de elevación sobre las cuerdas mientras el dedo viaja
+    let liftArcZ = 0
+    const startDist = travelStartDistRef.current
+    if (isActiveRef.current && startDist > 0.06) {
+      const remXY = Math.hypot(
+        targetPosRef.current.x - currentPosRef.current.x,
+        targetPosRef.current.y - currentPosRef.current.y,
+      )
+      if (remXY > 0.008) {
+        const progress = THREE.MathUtils.clamp(1 - remXY / startDist, 0, 1)
+        liftArcZ = Math.sin(progress * Math.PI) * Math.min(0.24, startDist * 0.16)
+      } else {
+        travelStartDistRef.current = 0
+      }
+    }
+
+    group.position.set(
+      currentPosRef.current.x,
+      currentPosRef.current.y,
+      currentPosRef.current.z + liftArcZ,
+    )
+
+    // Decaimiento suave del resalte al cambiar de posición (~0.8 s)
+    if (highlightRef.current > 0) {
+      highlightRef.current = Math.max(0, highlightRef.current - dt * 1.25)
+    }
+    const h = highlightRef.current
+
+    const beatBoost = isPlaying && currentBeat === 1 ? 0.045 : 0
+    const playingPulse = isPlaying
+      ? Math.sin(state.clock.elapsedTime * 5.2 * speed + finger) * 0.025
+      : 0
+    const highlightPop = Math.sin(h * Math.PI) * 0.18
+    const desiredScale = isActiveRef.current
+      ? 1 + highlightPop + beatBoost + playingPulse
+      : 0
+
+    const scaleAlpha = 1 - Math.exp(-12 * dt)
+    scaleRef.current = THREE.MathUtils.lerp(
+      scaleRef.current,
+      desiredScale,
+      scaleAlpha,
+    )
+    group.scale.setScalar(scaleRef.current)
+    group.visible = scaleRef.current > 0.02
+
+    if (bodyMatRef.current) {
+      bodyMatRef.current.emissiveIntensity = 0.28 + h * 0.95
+    }
+
+    if (haloMeshRef.current && haloMatRef.current) {
+      const showHalo = h > 0.01 && isActiveRef.current
+      haloMeshRef.current.visible = showHalo
+      if (showHalo) {
+        const haloScale = 1 + (1 - h) * 0.85
+        haloMeshRef.current.scale.setScalar(haloScale)
+        haloMatRef.current.opacity = h * 0.9
+      }
+    }
   })
 
   return (
-    <group ref={groupRef} position={[x, y, z]} scale={0.01}>
+    <group
+      ref={groupRef}
+      position={initialPos}
+      scale={placement ? 1 : 0.001}
+      visible={Boolean(placement)}
+    >
+      {/* Halo luminoso breve que destaca al dedo recién movido */}
+      <mesh ref={haloMeshRef} position={[0, 0, -0.006]} visible={false}>
+        <ringGeometry args={[0.095, 0.132, 32]} />
+        <meshBasicMaterial
+          ref={haloMatRef}
+          color={colorSpec.hex}
+          transparent
+          opacity={0}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+        />
+      </mesh>
+
       {/* Cuerpo cilíndrico plano del marcador */}
       <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
         <cylinderGeometry args={[0.086, 0.092, 0.056, 32]} />
         <meshStandardMaterial
+          ref={bodyMatRef}
           color={colorSpec.hex}
           emissive={colorSpec.hex}
           emissiveIntensity={0.28}
@@ -593,9 +747,12 @@ function CameraRig({ cameraPreset }: CameraRigProps) {
 
 function GuitarNeckScene({
   chord,
+  previousChord,
+  transitionKey,
   cameraPreset,
   isPlaying,
   speed,
+  currentBeat,
 }: GuitarNeck3DProps) {
   const fretboardGeometry = useMemo(() => createTaperedFretboardGeometry(), [])
   const neckBackGeometry = useMemo(() => createRoundedNeckBackGeometry(), [])
@@ -847,16 +1004,26 @@ function GuitarNeckScene({
           />
         ))}
 
-        {/* Marcadores 3D de dedos del acorde activo */}
-        {chord.fingers.map((placement) => (
-          <FingerMarkerMesh
-            key={`${chord.id}-${placement.finger}-${placement.string}-${placement.fret}`}
-            placement={placement}
-            texture={fingerTextures[placement.finger]}
-            isPlaying={isPlaying}
-            speed={speed}
-          />
-        ))}
+        {/* Marcadores 3D persistentes (dedos 1-4) con interpolación suave y resalte al cambiar */}
+        {FINGER_NUMBERS.map((finger) => {
+          const placement = chord.fingers.find((f) => f.finger === finger)
+          const previousPlacement = previousChord?.fingers.find(
+            (f) => f.finger === finger,
+          )
+          return (
+            <AnimatedFingerMarker
+              key={finger}
+              finger={finger}
+              placement={placement}
+              previousPlacement={previousPlacement}
+              transitionKey={transitionKey}
+              texture={fingerTextures[finger]}
+              isPlaying={isPlaying}
+              speed={speed}
+              currentBeat={currentBeat}
+            />
+          )
+        })}
 
         {/* Indicadores de cuerdas al aire (aro verde) y muteadas (X roja) junto a la cejilla */}
         {ALL_STRINGS.map((str) => {

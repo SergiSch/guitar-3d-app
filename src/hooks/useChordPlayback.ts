@@ -1,0 +1,228 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { CHORDS } from '../data/chords'
+import type { ChordDefinition, ChordId, PlaybackSpeed } from '../types/guitar'
+import {
+  playChordStrum,
+  playMetronomeClick,
+  unlockAudioContext,
+} from '../utils/audioSynth'
+
+export const DEFAULT_CHORD_PROGRESSION: readonly ChordId[] = [
+  'Em',
+  'Am',
+  'D',
+  'G',
+  'C',
+  'E',
+] as const
+
+export const BEATS_PER_MEASURE = 4
+const BASE_BPM = 80
+
+export interface UseChordPlaybackOptions {
+  progression?: readonly ChordId[]
+  beatsPerChord?: number
+  initialSpeed?: PlaybackSpeed
+}
+
+export interface ChordPlaybackState {
+  progression: readonly ChordId[]
+  currentStepIndex: number
+  activeChordId: ChordId
+  activeChord: ChordDefinition
+  previousChordId: ChordId | null
+  previousChord: ChordDefinition | null
+  nextChordId: ChordId
+  nextChord: ChordDefinition
+  transitionKey: number
+  isPlaying: boolean
+  speed: PlaybackSpeed
+  bpm: number
+  currentBeat: number
+  beatsPerChord: number
+  isMuted: boolean
+  togglePlay: () => void
+  setSpeed: (speed: PlaybackSpeed) => void
+  selectChord: (chordId: ChordId) => void
+  selectStep: (stepIndex: number) => void
+  toggleMute: () => void
+  reset: () => void
+}
+
+export function useChordPlayback(
+  options: UseChordPlaybackOptions = {},
+): ChordPlaybackState {
+  const progression =
+    options.progression && options.progression.length > 0
+      ? options.progression
+      : DEFAULT_CHORD_PROGRESSION
+  const beatsPerChord = options.beatsPerChord ?? BEATS_PER_MEASURE
+
+  const [currentStepIndex, setCurrentStepIndex] = useState<number>(0)
+  const [activeChordId, setActiveChordId] = useState<ChordId>(progression[0])
+  const [previousChordId, setPreviousChordId] = useState<ChordId | null>(null)
+  const [transitionKey, setTransitionKey] = useState<number>(0)
+  const [isPlaying, setIsPlaying] = useState<boolean>(false)
+  const [speed, setSpeedState] = useState<PlaybackSpeed>(options.initialSpeed ?? 1)
+  const [currentBeat, setCurrentBeat] = useState<number>(0)
+  const [isMuted, setIsMuted] = useState<boolean>(false)
+
+  // Referencias sincronizadas para evitar reiniciar el intervalo al silenciar o cambiar de acorde
+  const stepIndexRef = useRef<number>(currentStepIndex)
+  const activeChordRef = useRef<ChordId>(activeChordId)
+  const beatRef = useRef<number>(currentBeat)
+  const isPlayingRef = useRef<boolean>(isPlaying)
+  const isMutedRef = useRef<boolean>(isMuted)
+  const progressionRef = useRef<readonly ChordId[]>(progression)
+
+  stepIndexRef.current = currentStepIndex
+  activeChordRef.current = activeChordId
+  beatRef.current = currentBeat
+  isPlayingRef.current = isPlaying
+  isMutedRef.current = isMuted
+  progressionRef.current = progression
+
+  const bpm = Math.round(BASE_BPM * speed)
+  const nextStepIndex = (currentStepIndex + 1) % progression.length
+  const nextChordId = progression[nextStepIndex]
+
+  const commitChordChange = useCallback(
+    (nextId: ChordId, nextIndex: number) => {
+      const prevId = activeChordRef.current
+      if (prevId !== nextId) {
+        setPreviousChordId(prevId)
+        setActiveChordId(nextId)
+        setTransitionKey((k) => k + 1)
+      }
+      setCurrentStepIndex(nextIndex)
+      stepIndexRef.current = nextIndex
+      activeChordRef.current = nextId
+    },
+    [],
+  )
+
+  const triggerBeatAudio = useCallback((beatNumber: number, chordId: ChordId) => {
+    if (isMutedRef.current) return
+    playMetronomeClick(beatNumber)
+    if (beatNumber === 1) {
+      playChordStrum(CHORDS[chordId])
+    }
+  }, [])
+
+  // Motor rítmico: avanza pulso a pulso y cambia de acorde al completar el compás
+  useEffect(() => {
+    if (!isPlaying) return
+
+    const beatDurationMs = Math.round(60_000 / (BASE_BPM * speed))
+
+    const timerId = window.setInterval(() => {
+      const currentProg = progressionRef.current
+      const nextBeat = beatRef.current >= beatsPerChord ? 1 : beatRef.current + 1
+
+      if (nextBeat === 1) {
+        const nextIdx = (stepIndexRef.current + 1) % currentProg.length
+        const nextId = currentProg[nextIdx]
+        commitChordChange(nextId, nextIdx)
+        beatRef.current = 1
+        setCurrentBeat(1)
+        triggerBeatAudio(1, nextId)
+      } else {
+        beatRef.current = nextBeat
+        setCurrentBeat(nextBeat)
+        triggerBeatAudio(nextBeat, activeChordRef.current)
+      }
+    }, beatDurationMs)
+
+    return () => window.clearInterval(timerId)
+  }, [isPlaying, speed, beatsPerChord, commitChordChange, triggerBeatAudio])
+
+  const togglePlay = useCallback(() => {
+    unlockAudioContext()
+    const nextPlaying = !isPlayingRef.current
+    isPlayingRef.current = nextPlaying
+    setIsPlaying(nextPlaying)
+
+    if (nextPlaying) {
+      const startingBeat = beatRef.current === 0 ? 1 : beatRef.current
+      beatRef.current = startingBeat
+      setCurrentBeat(startingBeat)
+      triggerBeatAudio(startingBeat, activeChordRef.current)
+    }
+  }, [triggerBeatAudio])
+
+  const selectChord = useCallback(
+    (chordId: ChordId) => {
+      const idxInProgression = progressionRef.current.indexOf(chordId)
+      const targetIndex =
+        idxInProgression >= 0 ? idxInProgression : stepIndexRef.current
+
+      commitChordChange(chordId, targetIndex)
+
+      if (isPlaying) {
+        beatRef.current = 1
+        setCurrentBeat(1)
+        triggerBeatAudio(1, chordId)
+      }
+    },
+    [commitChordChange, isPlaying, triggerBeatAudio],
+  )
+
+  const selectStep = useCallback(
+    (stepIndex: number) => {
+      const currentProg = progressionRef.current
+      const clampedIndex =
+        ((stepIndex % currentProg.length) + currentProg.length) %
+        currentProg.length
+      const chordId = currentProg[clampedIndex]
+      commitChordChange(chordId, clampedIndex)
+
+      if (isPlaying) {
+        beatRef.current = 1
+        setCurrentBeat(1)
+        triggerBeatAudio(1, chordId)
+      }
+    },
+    [commitChordChange, isPlaying, triggerBeatAudio],
+  )
+
+  const setSpeed = useCallback((nextSpeed: PlaybackSpeed) => {
+    setSpeedState(nextSpeed)
+  }, [])
+
+  const toggleMute = useCallback(() => {
+    unlockAudioContext()
+    setIsMuted((prev) => !prev)
+  }, [])
+
+  const reset = useCallback(() => {
+    const firstChordId = progressionRef.current[0]
+    setIsPlaying(false)
+    beatRef.current = 0
+    setCurrentBeat(0)
+    commitChordChange(firstChordId, 0)
+  }, [commitChordChange])
+
+  return {
+    progression,
+    currentStepIndex,
+    activeChordId,
+    activeChord: CHORDS[activeChordId],
+    previousChordId,
+    previousChord: previousChordId ? CHORDS[previousChordId] : null,
+    nextChordId,
+    nextChord: CHORDS[nextChordId],
+    transitionKey,
+    isPlaying,
+    speed,
+    bpm,
+    currentBeat,
+    beatsPerChord,
+    isMuted,
+    togglePlay,
+    setSpeed,
+    selectChord,
+    selectStep,
+    toggleMute,
+    reset,
+  }
+}
