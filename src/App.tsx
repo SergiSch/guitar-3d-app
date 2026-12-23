@@ -10,6 +10,7 @@ import { LibraryView } from './components/LibraryView'
 import { ProgressBentoView } from './components/ProgressBentoView'
 import { StrummingPattern } from './components/StrummingPattern'
 import { CAMERA_PRESETS, CHORD_LIST, PLAYBACK_SPEEDS } from './data/chords'
+import type { MusicLevelPreset } from './data/musicLevels'
 import {
   PROGRESSION_LIBRARY,
   type ProgressionPreset,
@@ -138,7 +139,22 @@ export function App() {
   }
 
   const handleLoadLibraryPreset = (preset: ProgressionPreset) => {
-    loadProgression(preset.chords, preset.speed)
+    loadProgression(preset.chords, {
+      speed: preset.speed,
+      baseBpm: 80,
+      barsPerChord: 1,
+    })
+    setStrummingPatternId(preset.strummingPatternId)
+    setActiveProgressionId(preset.id)
+    setActiveTab('studio')
+  }
+
+  const handleLoadMusicLevelPreset = (preset: MusicLevelPreset) => {
+    loadProgression(preset.chords, {
+      speed: 1,
+      baseBpm: preset.baseBpm,
+      barsPerChord: preset.barsPerChord,
+    })
     setStrummingPatternId(preset.strummingPatternId)
     setActiveProgressionId(preset.id)
     setActiveTab('studio')
@@ -485,7 +501,10 @@ export function App() {
         {activeTab === 'library' && (
           <LibraryView
             activeProgressionId={activeProgressionId}
+            chordMastery={stats.chordMastery}
+            todayChords={stats.todayChords}
             onLoadProgression={handleLoadLibraryPreset}
+            onLoadLevelPreset={handleLoadMusicLevelPreset}
           />
         )}
       </main>

@@ -23,6 +23,7 @@ export interface PracticeStatsApi {
   todaySeconds: number
   todayChanges: number
   todayChordsCount: number
+  todayChords: readonly ChordId[]
   weekActivity: readonly boolean[]
   chordMastery: Readonly<Record<ChordId, number>>
   recordChordChange: (chordId: ChordId) => void
@@ -185,6 +186,7 @@ export function usePracticeStats(): PracticeStatsApi {
     todaySeconds: stats.todaySeconds,
     todayChanges: stats.todayChanges,
     todayChordsCount: stats.todayChords.length,
+    todayChords: stats.todayChords,
     weekActivity: stats.weekActivity,
     chordMastery: stats.chordMastery,
     recordChordChange,

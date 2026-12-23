@@ -26,6 +26,12 @@ export interface UseChordPlaybackOptions {
   onChordTransition?: (chordId: ChordId) => void
 }
 
+export interface LoadProgressionConfig {
+  speed?: PlaybackSpeed
+  baseBpm?: number
+  barsPerChord?: 1 | 2
+}
+
 export interface ChordPlaybackState {
   progression: readonly ChordId[]
   currentStepIndex: number
@@ -38,7 +44,9 @@ export interface ChordPlaybackState {
   transitionKey: number
   isPlaying: boolean
   speed: PlaybackSpeed
+  baseBpm: number
   bpm: number
+  barsPerChord: 1 | 2
   currentBeat: number
   currentSubdivision: number
   beatsPerChord: number
@@ -50,7 +58,7 @@ export interface ChordPlaybackState {
   selectStep: (stepIndex: number) => void
   loadProgression: (
     nextProgression: readonly ChordId[],
-    nextSpeed?: PlaybackSpeed,
+    nextSpeedOrConfig?: PlaybackSpeed | LoadProgressionConfig,
   ) => void
   toggleMute: () => void
   reset: () => void
@@ -77,6 +85,8 @@ export function useChordPlayback(
   const [speed, setSpeedState] = useState<PlaybackSpeed>(
     options.initialSpeed ?? 1,
   )
+  const [baseBpm, setBaseBpm] = useState<number>(BASE_BPM)
+  const [barsPerChord, setBarsPerChord] = useState<1 | 2>(1)
   const [currentBeat, setCurrentBeat] = useState<number>(0)
   const [currentSubdivision, setCurrentSubdivision] = useState<number>(-1)
   const [isMuted, setIsMuted] = useState<boolean>(false)
@@ -86,6 +96,7 @@ export function useChordPlayback(
   const activeChordRef = useRef<ChordId>(activeChordId)
   const beatRef = useRef<number>(currentBeat)
   const subdivisionRef = useRef<number>(currentSubdivision)
+  const chordEighthRef = useRef<number>(-1)
   const isPlayingRef = useRef<boolean>(isPlaying)
   const isMutedRef = useRef<boolean>(isMuted)
   const progressionRef = useRef<readonly ChordId[]>(progression)
@@ -100,7 +111,7 @@ export function useChordPlayback(
   progressionRef.current = progression
   onTransitionRef.current = options.onChordTransition
 
-  const bpm = Math.round(BASE_BPM * speed)
+  const bpm = Math.round(baseBpm * speed)
   const nextStepIndex = (currentStepIndex + 1) % progression.length
   const nextChordId = progression[nextStepIndex]
 
@@ -128,29 +139,32 @@ export function useChordPlayback(
     }
   }, [])
 
-  // Motor rítmico en corcheas (8 pasos por compás 4/4): sincroniza metrónomo, rasgueo y cambio de acorde
+  // Motor rítmico en corcheas (8 pasos por compás 4/4, soporta 1 o 2 compases por acorde)
   useEffect(() => {
     if (!isPlaying) return
 
-    const totalSubdivisions = beatsPerChord * 2
-    const eighthDurationMs = Math.round(60_000 / (BASE_BPM * speed) / 2)
+    const eighthsPerBar = beatsPerChord * 2
+    const totalEighthsPerChord = eighthsPerBar * barsPerChord
+    const eighthDurationMs = Math.round(60_000 / (baseBpm * speed) / 2)
 
     const timerId = window.setInterval(() => {
       const currentProg = progressionRef.current
-      const nextSub =
-        subdivisionRef.current < 0 ||
-        subdivisionRef.current >= totalSubdivisions - 1
+      const nextChordEighth =
+        chordEighthRef.current < 0 ||
+        chordEighthRef.current >= totalEighthsPerChord - 1
           ? 0
-          : subdivisionRef.current + 1
+          : chordEighthRef.current + 1
 
-      subdivisionRef.current = nextSub
-      setCurrentSubdivision(nextSub)
+      chordEighthRef.current = nextChordEighth
+      const nextBarSub = nextChordEighth % eighthsPerBar
+      subdivisionRef.current = nextBarSub
+      setCurrentSubdivision(nextBarSub)
 
-      // Los índices pares (0, 2, 4, 6) corresponden a los pulsos 1, 2, 3 y 4 del metrónomo
-      if (nextSub % 2 === 0) {
-        const nextBeat = nextSub / 2 + 1
+      // Los índices pares (0, 2, 4, 6) corresponden a los pulsos 1, 2, 3 y 4 del compás
+      if (nextBarSub % 2 === 0) {
+        const nextBeat = nextBarSub / 2 + 1
 
-        if (nextBeat === 1) {
+        if (nextChordEighth === 0) {
           const nextIdx = (stepIndexRef.current + 1) % currentProg.length
           const nextId = currentProg[nextIdx]
           commitChordChange(nextId, nextIdx)
@@ -166,7 +180,15 @@ export function useChordPlayback(
     }, eighthDurationMs)
 
     return () => window.clearInterval(timerId)
-  }, [isPlaying, speed, beatsPerChord, commitChordChange, triggerBeatAudio])
+  }, [
+    isPlaying,
+    speed,
+    baseBpm,
+    barsPerChord,
+    beatsPerChord,
+    commitChordChange,
+    triggerBeatAudio,
+  ])
 
   const togglePlay = useCallback(() => {
     unlockAudioContext()
@@ -179,6 +201,7 @@ export function useChordPlayback(
       const startingSub = (startingBeat - 1) * 2
       beatRef.current = startingBeat
       subdivisionRef.current = startingSub
+      chordEighthRef.current = startingSub
       setCurrentBeat(startingBeat)
       setCurrentSubdivision(startingSub)
       triggerBeatAudio(startingBeat, activeChordRef.current)
@@ -196,6 +219,7 @@ export function useChordPlayback(
       if (isPlaying) {
         beatRef.current = 1
         subdivisionRef.current = 0
+        chordEighthRef.current = 0
         setCurrentBeat(1)
         setCurrentSubdivision(0)
         triggerBeatAudio(1, chordId)
@@ -216,6 +240,7 @@ export function useChordPlayback(
       if (isPlaying) {
         beatRef.current = 1
         subdivisionRef.current = 0
+        chordEighthRef.current = 0
         setCurrentBeat(1)
         setCurrentSubdivision(0)
         triggerBeatAudio(1, chordId)
@@ -234,17 +259,31 @@ export function useChordPlayback(
   }, [])
 
   const loadProgression = useCallback(
-    (nextProgression: readonly ChordId[], nextSpeed?: PlaybackSpeed) => {
+    (
+      nextProgression: readonly ChordId[],
+      nextSpeedOrConfig?: PlaybackSpeed | LoadProgressionConfig,
+    ) => {
       if (nextProgression.length === 0) return
       progressionRef.current = nextProgression
       setProgression(nextProgression)
-      if (nextSpeed !== undefined) {
-        setSpeedState(nextSpeed)
+
+      if (typeof nextSpeedOrConfig === 'number') {
+        setSpeedState(nextSpeedOrConfig)
+        setBaseBpm(BASE_BPM)
+        setBarsPerChord(1)
+      } else if (nextSpeedOrConfig) {
+        if (nextSpeedOrConfig.speed !== undefined) {
+          setSpeedState(nextSpeedOrConfig.speed)
+        }
+        setBaseBpm(nextSpeedOrConfig.baseBpm ?? BASE_BPM)
+        setBarsPerChord(nextSpeedOrConfig.barsPerChord ?? 1)
       }
+
       isPlayingRef.current = false
       setIsPlaying(false)
       beatRef.current = 0
       subdivisionRef.current = -1
+      chordEighthRef.current = -1
       setCurrentBeat(0)
       setCurrentSubdivision(-1)
       commitChordChange(nextProgression[0], 0)
@@ -262,6 +301,7 @@ export function useChordPlayback(
     setIsPlaying(false)
     beatRef.current = 0
     subdivisionRef.current = -1
+    chordEighthRef.current = -1
     setCurrentBeat(0)
     setCurrentSubdivision(-1)
     commitChordChange(firstChordId, 0)
@@ -279,7 +319,9 @@ export function useChordPlayback(
     transitionKey,
     isPlaying,
     speed,
+    baseBpm,
     bpm,
+    barsPerChord,
     currentBeat,
     currentSubdivision,
     beatsPerChord,
