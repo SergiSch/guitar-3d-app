@@ -39,6 +39,7 @@ export interface ChordPlaybackState {
   speed: PlaybackSpeed
   bpm: number
   currentBeat: number
+  currentSubdivision: number
   beatsPerChord: number
   isMuted: boolean
   togglePlay: () => void
@@ -65,12 +66,14 @@ export function useChordPlayback(
   const [isPlaying, setIsPlaying] = useState<boolean>(false)
   const [speed, setSpeedState] = useState<PlaybackSpeed>(options.initialSpeed ?? 1)
   const [currentBeat, setCurrentBeat] = useState<number>(0)
+  const [currentSubdivision, setCurrentSubdivision] = useState<number>(-1)
   const [isMuted, setIsMuted] = useState<boolean>(false)
 
   // Referencias sincronizadas para evitar reiniciar el intervalo al silenciar o cambiar de acorde
   const stepIndexRef = useRef<number>(currentStepIndex)
   const activeChordRef = useRef<ChordId>(activeChordId)
   const beatRef = useRef<number>(currentBeat)
+  const subdivisionRef = useRef<number>(currentSubdivision)
   const isPlayingRef = useRef<boolean>(isPlaying)
   const isMutedRef = useRef<boolean>(isMuted)
   const progressionRef = useRef<readonly ChordId[]>(progression)
@@ -78,6 +81,7 @@ export function useChordPlayback(
   stepIndexRef.current = currentStepIndex
   activeChordRef.current = activeChordId
   beatRef.current = currentBeat
+  subdivisionRef.current = currentSubdivision
   isPlayingRef.current = isPlaying
   isMutedRef.current = isMuted
   progressionRef.current = progression
@@ -109,29 +113,42 @@ export function useChordPlayback(
     }
   }, [])
 
-  // Motor rítmico: avanza pulso a pulso y cambia de acorde al completar el compás
+  // Motor rítmico en corcheas (8 pasos por compás 4/4): sincroniza metrónomo, rasgueo y cambio de acorde
   useEffect(() => {
     if (!isPlaying) return
 
-    const beatDurationMs = Math.round(60_000 / (BASE_BPM * speed))
+    const totalSubdivisions = beatsPerChord * 2
+    const eighthDurationMs = Math.round(60_000 / (BASE_BPM * speed) / 2)
 
     const timerId = window.setInterval(() => {
       const currentProg = progressionRef.current
-      const nextBeat = beatRef.current >= beatsPerChord ? 1 : beatRef.current + 1
+      const nextSub =
+        subdivisionRef.current < 0 ||
+        subdivisionRef.current >= totalSubdivisions - 1
+          ? 0
+          : subdivisionRef.current + 1
 
-      if (nextBeat === 1) {
-        const nextIdx = (stepIndexRef.current + 1) % currentProg.length
-        const nextId = currentProg[nextIdx]
-        commitChordChange(nextId, nextIdx)
-        beatRef.current = 1
-        setCurrentBeat(1)
-        triggerBeatAudio(1, nextId)
-      } else {
-        beatRef.current = nextBeat
-        setCurrentBeat(nextBeat)
-        triggerBeatAudio(nextBeat, activeChordRef.current)
+      subdivisionRef.current = nextSub
+      setCurrentSubdivision(nextSub)
+
+      // Los índices pares (0, 2, 4, 6) corresponden a los pulsos 1, 2, 3 y 4 del metrónomo
+      if (nextSub % 2 === 0) {
+        const nextBeat = nextSub / 2 + 1
+
+        if (nextBeat === 1) {
+          const nextIdx = (stepIndexRef.current + 1) % currentProg.length
+          const nextId = currentProg[nextIdx]
+          commitChordChange(nextId, nextIdx)
+          beatRef.current = 1
+          setCurrentBeat(1)
+          triggerBeatAudio(1, nextId)
+        } else {
+          beatRef.current = nextBeat
+          setCurrentBeat(nextBeat)
+          triggerBeatAudio(nextBeat, activeChordRef.current)
+        }
       }
-    }, beatDurationMs)
+    }, eighthDurationMs)
 
     return () => window.clearInterval(timerId)
   }, [isPlaying, speed, beatsPerChord, commitChordChange, triggerBeatAudio])
@@ -144,8 +161,11 @@ export function useChordPlayback(
 
     if (nextPlaying) {
       const startingBeat = beatRef.current === 0 ? 1 : beatRef.current
+      const startingSub = (startingBeat - 1) * 2
       beatRef.current = startingBeat
+      subdivisionRef.current = startingSub
       setCurrentBeat(startingBeat)
+      setCurrentSubdivision(startingSub)
       triggerBeatAudio(startingBeat, activeChordRef.current)
     }
   }, [triggerBeatAudio])
@@ -160,7 +180,9 @@ export function useChordPlayback(
 
       if (isPlaying) {
         beatRef.current = 1
+        subdivisionRef.current = 0
         setCurrentBeat(1)
+        setCurrentSubdivision(0)
         triggerBeatAudio(1, chordId)
       }
     },
@@ -178,7 +200,9 @@ export function useChordPlayback(
 
       if (isPlaying) {
         beatRef.current = 1
+        subdivisionRef.current = 0
         setCurrentBeat(1)
+        setCurrentSubdivision(0)
         triggerBeatAudio(1, chordId)
       }
     },
@@ -198,7 +222,9 @@ export function useChordPlayback(
     const firstChordId = progressionRef.current[0]
     setIsPlaying(false)
     beatRef.current = 0
+    subdivisionRef.current = -1
     setCurrentBeat(0)
+    setCurrentSubdivision(-1)
     commitChordChange(firstChordId, 0)
   }, [commitChordChange])
 
@@ -216,6 +242,7 @@ export function useChordPlayback(
     speed,
     bpm,
     currentBeat,
+    currentSubdivision,
     beatsPerChord,
     isMuted,
     togglePlay,

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import { ChordDiagram2D } from './components/ChordDiagram2D'
 import { GuitarNeck3D } from './components/GuitarNeck3D'
+import { StrummingPattern } from './components/StrummingPattern'
 import { TunerPanel } from './components/TunerPanel'
 import {
   CAMERA_PRESETS,
@@ -9,6 +11,7 @@ import {
   PLAYBACK_SPEEDS,
   STRING_TUNING,
 } from './data/chords'
+import type { StrummingPatternId } from './data/strumming'
 import { useChordPlayback } from './hooks/useChordPlayback'
 import { usePwaStatus } from './hooks/usePwaStatus'
 import type { StringNumber } from './types/guitar'
@@ -18,6 +21,11 @@ const ALL_STRINGS: readonly StringNumber[] = [6, 5, 4, 3, 2, 1]
 export function App() {
   const [cameraIndex, setCameraIndex] = useState<number>(0)
   const [isTunerOpen, setIsTunerOpen] = useState<boolean>(false)
+  const [showDiagram2D, setShowDiagram2D] = useState<boolean>(true)
+  const [strummingPatternId, setStrummingPatternId] =
+    useState<StrummingPatternId>('pop-4-4')
+  const [isStrummingCollapsed, setIsStrummingCollapsed] =
+    useState<boolean>(false)
 
   const playback = useChordPlayback()
   const pwaStatus = usePwaStatus()
@@ -35,6 +43,7 @@ export function App() {
     speed,
     bpm,
     currentBeat,
+    currentSubdivision,
     beatsPerChord,
     isMuted,
     togglePlay,
@@ -90,6 +99,11 @@ export function App() {
 
       if (key === 't') {
         setIsTunerOpen((prev) => !prev)
+        return
+      }
+
+      if (key === 'd') {
+        setShowDiagram2D((prev) => !prev)
         return
       }
 
@@ -308,6 +322,38 @@ export function App() {
 
           <button
             type="button"
+            onClick={() => setShowDiagram2D((prev) => !prev)}
+            aria-pressed={showDiagram2D}
+            aria-label={
+              showDiagram2D ? 'Ocultar diagrama 2D' : 'Mostrar diagrama 2D'
+            }
+            className={`flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 ${
+              showDiagram2D
+                ? 'border-zinc-400 bg-zinc-100 text-zinc-950 hover:bg-white'
+                : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:bg-zinc-800'
+            }`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-4 w-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <rect x="4" y="3" width="16" height="18" rx="2" />
+              <line x1="4" y1="7" x2="20" y2="7" strokeWidth="2.8" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="17" x2="20" y2="17" />
+              <line x1="9" y1="7" x2="9" y2="21" />
+              <line x1="15" y1="7" x2="15" y2="21" />
+            </svg>
+            <span className="hidden sm:inline">Diagrama 2D</span>
+            <span className="sm:hidden">2D</span>
+          </button>
+
+          <button
+            type="button"
             onClick={reset}
             aria-label="Reiniciar progresión desde el principio"
             className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-zinc-100 transition-colors hover:border-zinc-500 hover:bg-zinc-800 active:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100"
@@ -411,6 +457,16 @@ export function App() {
             </div>
           </div>
 
+          {/* Diagrama 2D sincronizado en esquina lateral (colapsable sin tapar trastes 1-4) */}
+          {showDiagram2D && (
+            <div className="pointer-events-none absolute top-[68px] right-3 z-20 sm:top-[72px] sm:right-4">
+              <ChordDiagram2D
+                chord={activeChord}
+                onClose={() => setShowDiagram2D(false)}
+              />
+            </div>
+          )}
+
           {/* HUD inferior flotante: leyenda fija de dedos y pista táctil */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 p-3 sm:p-4">
             <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-3 py-1.5 text-xs text-zinc-300 backdrop-blur-sm">
@@ -444,6 +500,16 @@ export function App() {
           </div>
         </section>
       </main>
+
+      {/* Tira colapsable de patrones visuales de rasgueo sincronizados con el pulso */}
+      <StrummingPattern
+        patternId={strummingPatternId}
+        onSelectPattern={setStrummingPatternId}
+        currentSubdivision={currentSubdivision}
+        isPlaying={isPlaying}
+        isCollapsed={isStrummingCollapsed}
+        onToggleCollapse={() => setIsStrummingCollapsed((prev) => !prev)}
+      />
 
       {/* Barra inferior táctil: Play/Pausa, metrónomo visual, velocidad, audio y cámara */}
       <footer className="shrink-0 border-t border-zinc-800 bg-zinc-950/95 px-3 py-2.5 sm:px-5 sm:py-3">
