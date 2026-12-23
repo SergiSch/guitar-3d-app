@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CHORDS } from '../data/chords'
-import type { ChordDefinition, ChordId, PlaybackSpeed } from '../types/guitar'
 import {
-  playChordStrum,
+  ensureTouchAudioUnlock,
+  getMasterVolume,
+  playAcousticStrum,
+  playBassRootPluck,
   playMetronomeClick,
+  setMasterVolume,
   unlockAudioContext,
-} from '../utils/audioSynth'
+} from '../audio/acousticEngine'
+import { CHORDS } from '../data/chords'
+import {
+  getStrummingPatternById,
+  type StrummingPatternId,
+} from '../data/strumming'
+import type { ChordDefinition, ChordId, PlaybackSpeed } from '../types/guitar'
 
 export const DEFAULT_CHORD_PROGRESSION: readonly ChordId[] = [
   'Em',
@@ -23,6 +31,7 @@ export interface UseChordPlaybackOptions {
   progression?: readonly ChordId[]
   beatsPerChord?: number
   initialSpeed?: PlaybackSpeed
+  strummingPatternId?: StrummingPatternId
   onChordTransition?: (chordId: ChordId) => void
 }
 
@@ -51,9 +60,11 @@ export interface ChordPlaybackState {
   currentSubdivision: number
   beatsPerChord: number
   isMuted: boolean
+  volume: number
   togglePlay: () => void
   pause: () => void
   setSpeed: (speed: PlaybackSpeed) => void
+  setVolume: (volume: number) => void
   selectChord: (chordId: ChordId) => void
   selectStep: (stepIndex: number) => void
   loadProgression: (
@@ -72,6 +83,8 @@ export function useChordPlayback(
       ? options.progression
       : DEFAULT_CHORD_PROGRESSION
   const beatsPerChord = options.beatsPerChord ?? BEATS_PER_MEASURE
+  const strummingPatternId: StrummingPatternId =
+    options.strummingPatternId ?? 'pop-4-4'
 
   const [progression, setProgression] =
     useState<readonly ChordId[]>(initialProgression)
@@ -90,8 +103,9 @@ export function useChordPlayback(
   const [currentBeat, setCurrentBeat] = useState<number>(0)
   const [currentSubdivision, setCurrentSubdivision] = useState<number>(-1)
   const [isMuted, setIsMuted] = useState<boolean>(false)
+  const [volume, setVolumeState] = useState<number>(() => getMasterVolume())
 
-  // Referencias sincronizadas para evitar reiniciar el intervalo al silenciar o cambiar de acorde
+  // Referencias sincronizadas para evitar reiniciar el intervalo al silenciar o cambiar patrón
   const stepIndexRef = useRef<number>(currentStepIndex)
   const activeChordRef = useRef<ChordId>(activeChordId)
   const beatRef = useRef<number>(currentBeat)
@@ -100,6 +114,7 @@ export function useChordPlayback(
   const isPlayingRef = useRef<boolean>(isPlaying)
   const isMutedRef = useRef<boolean>(isMuted)
   const progressionRef = useRef<readonly ChordId[]>(progression)
+  const strummingIdRef = useRef<StrummingPatternId>(strummingPatternId)
   const onTransitionRef = useRef(options.onChordTransition)
 
   stepIndexRef.current = currentStepIndex
@@ -109,7 +124,13 @@ export function useChordPlayback(
   isPlayingRef.current = isPlaying
   isMutedRef.current = isMuted
   progressionRef.current = progression
+  strummingIdRef.current = strummingPatternId
   onTransitionRef.current = options.onChordTransition
+
+  // Desbloqueo automático de AudioContext en el primer toque (iOS / Android)
+  useEffect(() => {
+    ensureTouchAudioUnlock()
+  }, [])
 
   const bpm = Math.round(baseBpm * speed)
   const nextStepIndex = (currentStepIndex + 1) % progression.length
@@ -131,13 +152,37 @@ export function useChordPlayback(
     [],
   )
 
-  const triggerBeatAudio = useCallback((beatNumber: number, chordId: ChordId) => {
-    if (isMutedRef.current) return
-    playMetronomeClick(beatNumber)
-    if (beatNumber === 1) {
-      playChordStrum(CHORDS[chordId])
-    }
-  }, [])
+  const triggerSubdivisionAudio = useCallback(
+    (barSubdivision: number, chordId: ChordId) => {
+      if (isMutedRef.current) return
+
+      const chord = CHORDS[chordId]
+      const pattern = getStrummingPatternById(strummingIdRef.current)
+      const step = pattern.steps[barSubdivision]
+
+      // Clic suave de metrónomo en los 4 pulsos principales del compás
+      if (barSubdivision % 2 === 0) {
+        const beatNumber = barSubdivision / 2 + 1
+        playMetronomeClick(beatNumber)
+      }
+
+      if (!step || step.action === 'rest') return
+
+      // Estilo Balada: bajo tónica en tiempo 1 + rasgueo abierto en los siguientes tiempos
+      if (step.bassPluck) {
+        playBassRootPluck(chord, step.velocity)
+        return
+      }
+
+      playAcousticStrum(chord, {
+        direction: step.action,
+        velocity: step.velocity,
+        accent: step.accent,
+        staggerMs: step.action === 'down' ? 19 : 16,
+      })
+    },
+    [],
+  )
 
   // Motor rítmico en corcheas (8 pasos por compás 4/4, soporta 1 o 2 compases por acorde)
   useEffect(() => {
@@ -160,23 +205,24 @@ export function useChordPlayback(
       subdivisionRef.current = nextBarSub
       setCurrentSubdivision(nextBarSub)
 
-      // Los índices pares (0, 2, 4, 6) corresponden a los pulsos 1, 2, 3 y 4 del compás
+      let targetChordId = activeChordRef.current
+
       if (nextBarSub % 2 === 0) {
         const nextBeat = nextBarSub / 2 + 1
 
         if (nextChordEighth === 0) {
           const nextIdx = (stepIndexRef.current + 1) % currentProg.length
-          const nextId = currentProg[nextIdx]
-          commitChordChange(nextId, nextIdx)
+          targetChordId = currentProg[nextIdx]
+          commitChordChange(targetChordId, nextIdx)
           beatRef.current = 1
           setCurrentBeat(1)
-          triggerBeatAudio(1, nextId)
         } else {
           beatRef.current = nextBeat
           setCurrentBeat(nextBeat)
-          triggerBeatAudio(nextBeat, activeChordRef.current)
         }
       }
+
+      triggerSubdivisionAudio(nextBarSub, targetChordId)
     }, eighthDurationMs)
 
     return () => window.clearInterval(timerId)
@@ -187,7 +233,7 @@ export function useChordPlayback(
     barsPerChord,
     beatsPerChord,
     commitChordChange,
-    triggerBeatAudio,
+    triggerSubdivisionAudio,
   ])
 
   const togglePlay = useCallback(() => {
@@ -204,12 +250,13 @@ export function useChordPlayback(
       chordEighthRef.current = startingSub
       setCurrentBeat(startingBeat)
       setCurrentSubdivision(startingSub)
-      triggerBeatAudio(startingBeat, activeChordRef.current)
+      triggerSubdivisionAudio(startingSub, activeChordRef.current)
     }
-  }, [triggerBeatAudio])
+  }, [triggerSubdivisionAudio])
 
   const selectChord = useCallback(
     (chordId: ChordId) => {
+      unlockAudioContext()
       const idxInProgression = progressionRef.current.indexOf(chordId)
       const targetIndex =
         idxInProgression >= 0 ? idxInProgression : stepIndexRef.current
@@ -222,14 +269,15 @@ export function useChordPlayback(
         chordEighthRef.current = 0
         setCurrentBeat(1)
         setCurrentSubdivision(0)
-        triggerBeatAudio(1, chordId)
+        triggerSubdivisionAudio(0, chordId)
       }
     },
-    [commitChordChange, isPlaying, triggerBeatAudio],
+    [commitChordChange, isPlaying, triggerSubdivisionAudio],
   )
 
   const selectStep = useCallback(
     (stepIndex: number) => {
+      unlockAudioContext()
       const currentProg = progressionRef.current
       const clampedIndex =
         ((stepIndex % currentProg.length) + currentProg.length) %
@@ -243,14 +291,25 @@ export function useChordPlayback(
         chordEighthRef.current = 0
         setCurrentBeat(1)
         setCurrentSubdivision(0)
-        triggerBeatAudio(1, chordId)
+        triggerSubdivisionAudio(0, chordId)
       }
     },
-    [commitChordChange, isPlaying, triggerBeatAudio],
+    [commitChordChange, isPlaying, triggerSubdivisionAudio],
   )
 
   const setSpeed = useCallback((nextSpeed: PlaybackSpeed) => {
     setSpeedState(nextSpeed)
+  }, [])
+
+  const setVolume = useCallback((nextVolume: number) => {
+    unlockAudioContext()
+    const clamped = Math.max(0, Math.min(1, nextVolume))
+    setVolumeState(clamped)
+    setMasterVolume(clamped)
+    if (clamped > 0 && isMutedRef.current) {
+      isMutedRef.current = false
+      setIsMuted(false)
+    }
   }, [])
 
   const pause = useCallback(() => {
@@ -326,9 +385,11 @@ export function useChordPlayback(
     currentSubdivision,
     beatsPerChord,
     isMuted,
+    volume,
     togglePlay,
     pause,
     setSpeed,
+    setVolume,
     selectChord,
     selectStep,
     loadProgression,

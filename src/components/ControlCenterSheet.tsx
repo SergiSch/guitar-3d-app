@@ -26,6 +26,8 @@ export interface ControlCenterSheetProps {
   onToggleDiagram2D: () => void
   isMuted: boolean
   onToggleMute: () => void
+  volume: number
+  onChangeVolume: (volume: number) => void
   pwaStatus: PwaStatus
   onMicActivate?: () => void
 }
@@ -43,6 +45,8 @@ export function ControlCenterSheet({
   onToggleDiagram2D,
   isMuted,
   onToggleMute,
+  volume,
+  onChangeVolume,
   pwaStatus,
   onMicActivate,
 }: ControlCenterSheetProps) {
@@ -353,27 +357,42 @@ export function ControlCenterSheet({
               </div>
             </div>
 
-            {/* Tarjeta Audio + Estado PWA / Instalación */}
+            {/* Tarjeta Audio (Volumen + Mute) + Estado PWA / Instalación */}
             <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={onToggleMute}
-                aria-pressed={!isMuted}
-                className={`flex min-h-[76px] flex-col items-start justify-between rounded-3xl border p-4 text-left transition-all active:scale-95 ${
-                  !isMuted
-                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
-                    : 'border-white/10 bg-black/35 text-zinc-300 hover:bg-white/10'
-                }`}
-              >
-                <span className="text-xs font-bold uppercase opacity-70">
-                  Audio Web
-                </span>
-                <span className="text-sm font-extrabold">
-                  {isMuted ? 'Silenciado' : 'Sonido activo'}
-                </span>
-              </button>
+              <div className="flex min-h-[86px] flex-col justify-between gap-2 rounded-3xl border border-white/10 bg-black/35 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-zinc-400 uppercase">
+                    Audio
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onToggleMute}
+                    aria-pressed={isMuted}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold transition-colors active:scale-95 ${
+                      isMuted
+                        ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                        : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                    }`}
+                  >
+                    {isMuted ? 'Silencio' : `${Math.round(volume * 100)}%`}
+                  </button>
+                </div>
 
-              <div className="flex min-h-[76px] flex-col justify-between rounded-3xl border border-white/10 bg-black/35 p-4">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={isMuted ? 0 : Math.round(volume * 100)}
+                  onChange={(event) =>
+                    onChangeVolume(Number(event.target.value) / 100)
+                  }
+                  aria-label="Volumen de la guitarra acústica"
+                  className="h-2 w-full cursor-pointer accent-emerald-400"
+                />
+              </div>
+
+              <div className="flex min-h-[86px] flex-col justify-between rounded-3xl border border-white/10 bg-black/35 p-4">
                 <div className="flex items-center gap-2">
                   <span className={`h-2.5 w-2.5 rounded-full ${pwaDotClass}`} />
                   <span className="text-xs font-bold text-zinc-300">

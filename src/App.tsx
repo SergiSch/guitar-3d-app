@@ -81,6 +81,7 @@ export function App() {
   const stats = usePracticeStats()
   const pwaStatus = usePwaStatus()
   const playback = useChordPlayback({
+    strummingPatternId,
     onChordTransition: stats.recordChordChange,
   })
 
@@ -97,9 +98,11 @@ export function App() {
     currentSubdivision,
     beatsPerChord,
     isMuted,
+    volume,
     togglePlay,
     pause,
     setSpeed,
+    setVolume,
     selectChord,
     loadProgression,
     toggleMute,
@@ -612,6 +615,8 @@ export function App() {
         onToggleDiagram2D={() => setShowDiagram2D((prev) => !prev)}
         isMuted={isMuted}
         onToggleMute={toggleMute}
+        volume={volume}
+        onChangeVolume={setVolume}
         pwaStatus={pwaStatus}
         onMicActivate={() => {
           if (isPlaying) {
