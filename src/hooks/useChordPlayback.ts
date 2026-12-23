@@ -23,6 +23,7 @@ export interface UseChordPlaybackOptions {
   progression?: readonly ChordId[]
   beatsPerChord?: number
   initialSpeed?: PlaybackSpeed
+  onChordTransition?: (chordId: ChordId) => void
 }
 
 export interface ChordPlaybackState {
@@ -43,9 +44,14 @@ export interface ChordPlaybackState {
   beatsPerChord: number
   isMuted: boolean
   togglePlay: () => void
+  pause: () => void
   setSpeed: (speed: PlaybackSpeed) => void
   selectChord: (chordId: ChordId) => void
   selectStep: (stepIndex: number) => void
+  loadProgression: (
+    nextProgression: readonly ChordId[],
+    nextSpeed?: PlaybackSpeed,
+  ) => void
   toggleMute: () => void
   reset: () => void
 }
@@ -53,18 +59,24 @@ export interface ChordPlaybackState {
 export function useChordPlayback(
   options: UseChordPlaybackOptions = {},
 ): ChordPlaybackState {
-  const progression =
+  const initialProgression =
     options.progression && options.progression.length > 0
       ? options.progression
       : DEFAULT_CHORD_PROGRESSION
   const beatsPerChord = options.beatsPerChord ?? BEATS_PER_MEASURE
 
+  const [progression, setProgression] =
+    useState<readonly ChordId[]>(initialProgression)
   const [currentStepIndex, setCurrentStepIndex] = useState<number>(0)
-  const [activeChordId, setActiveChordId] = useState<ChordId>(progression[0])
+  const [activeChordId, setActiveChordId] = useState<ChordId>(
+    initialProgression[0],
+  )
   const [previousChordId, setPreviousChordId] = useState<ChordId | null>(null)
   const [transitionKey, setTransitionKey] = useState<number>(0)
   const [isPlaying, setIsPlaying] = useState<boolean>(false)
-  const [speed, setSpeedState] = useState<PlaybackSpeed>(options.initialSpeed ?? 1)
+  const [speed, setSpeedState] = useState<PlaybackSpeed>(
+    options.initialSpeed ?? 1,
+  )
   const [currentBeat, setCurrentBeat] = useState<number>(0)
   const [currentSubdivision, setCurrentSubdivision] = useState<number>(-1)
   const [isMuted, setIsMuted] = useState<boolean>(false)
@@ -77,6 +89,7 @@ export function useChordPlayback(
   const isPlayingRef = useRef<boolean>(isPlaying)
   const isMutedRef = useRef<boolean>(isMuted)
   const progressionRef = useRef<readonly ChordId[]>(progression)
+  const onTransitionRef = useRef(options.onChordTransition)
 
   stepIndexRef.current = currentStepIndex
   activeChordRef.current = activeChordId
@@ -85,6 +98,7 @@ export function useChordPlayback(
   isPlayingRef.current = isPlaying
   isMutedRef.current = isMuted
   progressionRef.current = progression
+  onTransitionRef.current = options.onChordTransition
 
   const bpm = Math.round(BASE_BPM * speed)
   const nextStepIndex = (currentStepIndex + 1) % progression.length
@@ -97,6 +111,7 @@ export function useChordPlayback(
         setPreviousChordId(prevId)
         setActiveChordId(nextId)
         setTransitionKey((k) => k + 1)
+        onTransitionRef.current?.(nextId)
       }
       setCurrentStepIndex(nextIndex)
       stepIndexRef.current = nextIndex
@@ -213,6 +228,30 @@ export function useChordPlayback(
     setSpeedState(nextSpeed)
   }, [])
 
+  const pause = useCallback(() => {
+    isPlayingRef.current = false
+    setIsPlaying(false)
+  }, [])
+
+  const loadProgression = useCallback(
+    (nextProgression: readonly ChordId[], nextSpeed?: PlaybackSpeed) => {
+      if (nextProgression.length === 0) return
+      progressionRef.current = nextProgression
+      setProgression(nextProgression)
+      if (nextSpeed !== undefined) {
+        setSpeedState(nextSpeed)
+      }
+      isPlayingRef.current = false
+      setIsPlaying(false)
+      beatRef.current = 0
+      subdivisionRef.current = -1
+      setCurrentBeat(0)
+      setCurrentSubdivision(-1)
+      commitChordChange(nextProgression[0], 0)
+    },
+    [commitChordChange],
+  )
+
   const toggleMute = useCallback(() => {
     unlockAudioContext()
     setIsMuted((prev) => !prev)
@@ -246,9 +285,11 @@ export function useChordPlayback(
     beatsPerChord,
     isMuted,
     togglePlay,
+    pause,
     setSpeed,
     selectChord,
     selectStep,
+    loadProgression,
     toggleMute,
     reset,
   }
