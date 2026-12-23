@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { GuitarNeck3D } from './components/GuitarNeck3D'
+import { TunerPanel } from './components/TunerPanel'
 import {
   CAMERA_PRESETS,
   CHORD_LIST,
@@ -16,6 +17,7 @@ const ALL_STRINGS: readonly StringNumber[] = [6, 5, 4, 3, 2, 1]
 
 export function App() {
   const [cameraIndex, setCameraIndex] = useState<number>(0)
+  const [isTunerOpen, setIsTunerOpen] = useState<boolean>(false)
 
   const playback = useChordPlayback()
   const pwaStatus = usePwaStatus()
@@ -83,6 +85,11 @@ export function App() {
 
       if (key === 'r') {
         reset()
+        return
+      }
+
+      if (key === 't') {
+        setIsTunerOpen((prev) => !prev)
         return
       }
 
@@ -160,10 +167,39 @@ export function App() {
           })}
         </nav>
 
-        {/* Estado de vista y PWA */}
+        {/* Estado de vista, verificador con micrófono y PWA */}
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsTunerOpen(true)}
+            aria-expanded={isTunerOpen}
+            aria-haspopup="dialog"
+            className={`flex min-h-[40px] items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 ${
+              isTunerOpen
+                ? 'border-emerald-400/80 bg-emerald-500/20 text-emerald-200'
+                : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/80 hover:bg-emerald-500/20'
+            }`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-4 w-4 shrink-0 text-emerald-300"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+            <span className="hidden lg:inline">Verificar con micrófono</span>
+            <span className="lg:hidden">Afinador</span>
+          </button>
+
           <div
-            className="hidden items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 lg:flex"
+            className="hidden items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 xl:flex"
             title={activeCamera.description}
           >
             <svg
@@ -584,6 +620,18 @@ export function App() {
           </button>
         </div>
       </footer>
+
+      {/* Panel compacto de afinador cromático y verificación con micrófono */}
+      <TunerPanel
+        isOpen={isTunerOpen}
+        activeChord={activeChord}
+        onClose={() => setIsTunerOpen(false)}
+        onMicActivate={() => {
+          if (isPlaying) {
+            togglePlay()
+          }
+        }}
+      />
     </div>
   )
 }

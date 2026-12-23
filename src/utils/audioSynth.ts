@@ -13,6 +13,11 @@ const OPEN_STRING_FREQ: Readonly<Record<StringNumber, number>> = {
 const STRUM_ORDER: readonly StringNumber[] = [6, 5, 4, 3, 2, 1]
 
 let sharedAudioContext: AudioContext | null = null
+let activeRefTone: {
+  oscPrimary: OscillatorNode
+  oscHarmonic: OscillatorNode
+  gain: GainNode
+} | null = null
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null
@@ -116,5 +121,81 @@ export function playChordStrum(chord: ChordDefinition): void {
 
     osc.start(startTime)
     osc.stop(startTime + 1.1)
+  }
+}
+
+/**
+ * Detiene el tono de referencia si está sonando, con fade-out suave sin chasquidos.
+ */
+export function stopReferenceTone(): void {
+  if (!activeRefTone) return
+  const ctx = sharedAudioContext
+  const { oscPrimary, oscHarmonic, gain } = activeRefTone
+  activeRefTone = null
+
+  if (ctx) {
+    const now = ctx.currentTime
+    gain.gain.cancelScheduledValues(now)
+    gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07)
+    try {
+      oscPrimary.stop(now + 0.08)
+      oscHarmonic.stop(now + 0.08)
+    } catch {
+      // El oscilador ya fue detenido
+    }
+  } else {
+    try {
+      oscPrimary.stop()
+      oscHarmonic.stop()
+    } catch {
+      // Ignorar
+    }
+  }
+}
+
+/**
+ * Reproduce un tono de referencia continuo y suave (senoidal + armónico triangular tenue)
+ * para afinar de oído sin micrófono ni archivos externos.
+ */
+export function startReferenceTone(frequency: number): void {
+  const ctx = getAudioContext()
+  if (!ctx) return
+
+  stopReferenceTone()
+
+  const now = ctx.currentTime
+  const oscPrimary = ctx.createOscillator()
+  const oscHarmonic = ctx.createOscillator()
+  const harmonicGain = ctx.createGain()
+  const filter = ctx.createBiquadFilter()
+  const masterGain = ctx.createGain()
+
+  oscPrimary.type = 'sine'
+  oscPrimary.frequency.setValueAtTime(frequency, now)
+
+  oscHarmonic.type = 'triangle'
+  oscHarmonic.frequency.setValueAtTime(frequency * 2, now)
+  harmonicGain.gain.setValueAtTime(0.14, now)
+
+  filter.type = 'lowpass'
+  filter.frequency.setValueAtTime(Math.min(frequency * 4.5, 2200), now)
+
+  masterGain.gain.setValueAtTime(0.0001, now)
+  masterGain.gain.linearRampToValueAtTime(0.16, now + 0.045)
+
+  oscPrimary.connect(filter)
+  oscHarmonic.connect(harmonicGain)
+  harmonicGain.connect(filter)
+  filter.connect(masterGain)
+  masterGain.connect(ctx.destination)
+
+  oscPrimary.start(now)
+  oscHarmonic.start(now)
+
+  activeRefTone = {
+    oscPrimary,
+    oscHarmonic,
+    gain: masterGain,
   }
 }
