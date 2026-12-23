@@ -9,14 +9,7 @@ import {
 import { LibraryView } from './components/LibraryView'
 import { ProgressBentoView } from './components/ProgressBentoView'
 import { StrummingPattern } from './components/StrummingPattern'
-import {
-  CAMERA_PRESETS,
-  CHORD_LIST,
-  FINGER_NUMBERS,
-  FINGER_PALETTE,
-  PLAYBACK_SPEEDS,
-  STRING_TUNING,
-} from './data/chords'
+import { CAMERA_PRESETS, CHORD_LIST, PLAYBACK_SPEEDS } from './data/chords'
 import {
   PROGRESSION_LIBRARY,
   type ProgressionPreset,
@@ -25,16 +18,9 @@ import type { StrummingPatternId } from './data/strumming'
 import { useChordPlayback } from './hooks/useChordPlayback'
 import { usePracticeStats } from './hooks/usePracticeStats'
 import { usePwaStatus } from './hooks/usePwaStatus'
-import type {
-  CameraPresetId,
-  ChordId,
-  PlaybackSpeed,
-  StringNumber,
-} from './types/guitar'
+import type { CameraPresetId, ChordId, PlaybackSpeed } from './types/guitar'
 
 const GuitarNeck3D = lazy(() => import('./components/GuitarNeck3D'))
-
-const ALL_STRINGS: readonly StringNumber[] = [6, 5, 4, 3, 2, 1]
 
 function NeckViewerSkeleton() {
   return (
@@ -85,8 +71,6 @@ export function App() {
   const [showDiagram2D, setShowDiagram2D] = useState<boolean>(true)
   const [strummingPatternId, setStrummingPatternId] =
     useState<StrummingPatternId>('pop-4-4')
-  const [isStrummingCollapsed, setIsStrummingCollapsed] =
-    useState<boolean>(false)
   const [showLeftHand, setShowLeftHand] = useState<boolean>(true)
   const [showRightHandGuide, setShowRightHandGuide] = useState<boolean>(false)
   const [activeProgressionId, setActiveProgressionId] = useState<string | null>(
@@ -100,8 +84,6 @@ export function App() {
   })
 
   const {
-    progression,
-    currentStepIndex,
     activeChordId,
     activeChord,
     previousChord,
@@ -118,14 +100,12 @@ export function App() {
     pause,
     setSpeed,
     selectChord,
-    selectStep,
     loadProgression,
     toggleMute,
     reset,
   } = playback
 
   const activeCamera = CAMERA_PRESETS[cameraIndex]
-  const nextStepIndex = (currentStepIndex + 1) % progression.length
 
   // Registrar minutos de práctica reales mientras corre la reproducción en Estudio
   useEffect(() => {
@@ -246,6 +226,7 @@ export function App() {
     <div
       className="relative flex h-dvh w-screen flex-col overflow-hidden bg-[#060609] text-zinc-50 select-none"
       style={{
+        paddingTop: 'env(safe-area-inset-top)',
         paddingLeft: 'env(safe-area-inset-left)',
         paddingRight: 'env(safe-area-inset-right)',
         paddingBottom: 'env(safe-area-inset-bottom)',
@@ -261,10 +242,11 @@ export function App() {
         }}
       />
 
-      {/* Cápsula superior estilo Dynamic Island */}
+      {/* Única barra superior tipo Dynamic Island */}
       <DynamicIslandBar
         activeTab={activeTab}
         activeChord={activeChord}
+        nextChordId={nextChordId}
         isPlaying={isPlaying}
         currentBeat={currentBeat}
         beatsPerChord={beatsPerChord}
@@ -276,15 +258,15 @@ export function App() {
         onOpenControlCenter={() => setIsControlCenterOpen(true)}
       />
 
-      {/* Área principal de contenido (pestañas Estudio / Progreso / Entreno A/B / Biblioteca) */}
-      <main className="relative z-10 flex min-h-0 flex-1 flex-col px-2.5 py-1.5 sm:px-4">
-        {/* Vista ESTUDIO (mantiene el Canvas 3D montado para cambios de pestaña instantáneos) */}
+      {/* Área principal de contenido */}
+      <main className="relative z-10 flex min-h-0 flex-1 flex-col px-3 py-1 sm:px-5">
+        {/* Vista ESTUDIO: Visor 3D despejado + ChordDiagram2D en esquina segura + barra flotante única de práctica */}
         <div
-          className={`min-h-0 flex-1 flex-col gap-2 ${
+          className={`min-h-0 flex-1 flex-col gap-2.5 ${
             activeTab === 'studio' ? 'flex' : 'hidden'
           }`}
         >
-          {/* Contenedor Bento a pantalla completa del visor 3D */}
+          {/* Contenedor a pantalla completa del visor 3D (sin barras superiores duplicadas) */}
           <section
             aria-label="Visor 3D del mástil"
             className="relative flex min-h-0 flex-1 overflow-hidden rounded-[28px] border border-white/12 bg-zinc-950/90 shadow-[0_18px_50px_rgba(0,0,0,0.55)]"
@@ -307,226 +289,176 @@ export function App() {
               </Suspense>
             </div>
 
-            {/* HUD superior flotante glass */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-start justify-between gap-2 p-3 sm:p-4">
-              {/* Progresión activa compacta + Siguiente */}
-              <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/12 bg-zinc-950/75 px-2.5 py-1.5 backdrop-blur-xl">
-                {progression.map((chordId, idx) => {
-                  const isCurrent = idx === currentStepIndex
-                  const isNext = idx === nextStepIndex
-                  return (
-                    <div
-                      key={`${chordId}-${idx}`}
-                      className="flex shrink-0 items-center gap-1"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => selectStep(idx)}
-                        aria-current={isCurrent ? 'step' : undefined}
-                        className={`flex min-h-[30px] min-w-[38px] items-center justify-center rounded-xl px-2 text-xs font-extrabold transition-all active:scale-95 ${
-                          isCurrent
-                            ? 'bg-emerald-400 text-zinc-950 shadow-sm'
-                            : isNext
-                              ? 'border border-amber-400/60 bg-amber-500/15 text-amber-200'
-                              : 'bg-white/6 text-zinc-400 hover:bg-white/12 hover:text-white'
-                        }`}
-                      >
-                        {chordId}
-                      </button>
-                      {idx < progression.length - 1 && (
-                        <span className="text-[10px] text-zinc-600" aria-hidden="true">
-                          →
-                        </span>
-                      )}
-                    </div>
-                  )
-                })}
-                <span className="ml-1 hidden text-[11px] font-semibold text-zinc-400 md:inline">
-                  Sig: <strong className="text-amber-300">{nextChordId}</strong>
-                </span>
-              </div>
-
-              {/* Estado de las 6 cuerdas */}
-              <div
-                className="flex items-center gap-1 rounded-2xl border border-white/12 bg-zinc-950/75 px-2.5 py-1.5 backdrop-blur-xl"
-                aria-label="Estado de las seis cuerdas"
-              >
-                {ALL_STRINGS.map((str) => {
-                  const fingerPlacement = activeChord.fingers.find(
-                    (f) => f.string === str,
-                  )
-                  const isMuted = activeChord.mutedStrings.includes(str)
-                  const isOpen = activeChord.openStrings.includes(str)
-                  const fingerColor = fingerPlacement
-                    ? FINGER_PALETTE[fingerPlacement.finger]
-                    : null
-
-                  return (
-                    <div
-                      key={str}
-                      className="flex flex-col items-center gap-0.5 px-1"
-                      title={`Cuerda ${str} (${STRING_TUNING[str]})`}
-                    >
-                      <span className="text-[9px] font-bold text-zinc-500">
-                        {str}ª
-                      </span>
-                      {fingerColor && fingerPlacement ? (
-                        <span
-                          className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-black text-zinc-950 ${fingerColor.bgClass}`}
-                        >
-                          {fingerPlacement.fret}
-                        </span>
-                      ) : isMuted ? (
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full border border-red-500/60 bg-red-500/20 text-[11px] font-bold text-red-300">
-                          ×
-                        </span>
-                      ) : isOpen ? (
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full border border-emerald-400/70 bg-emerald-500/15 text-[11px] font-bold text-emerald-300">
-                          ○
-                        </span>
-                      ) : null}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-
-            {/* Diagrama 2D flotante colapsable */}
+            {/* Panel flotante ChordDiagram2D con márgenes seguros (p-4) y leyenda integrada 1–4 */}
             {showDiagram2D && (
-              <div className="pointer-events-none absolute top-[68px] right-3 z-20 sm:top-[72px] sm:right-4">
+              <div className="pointer-events-none absolute top-0 right-0 z-20 p-4 sm:p-5">
                 <ChordDiagram2D
                   chord={activeChord}
                   onClose={() => setShowDiagram2D(false)}
+                  showLegend
                 />
               </div>
             )}
-
-            {/* HUD inferior del visor 3D: leyenda de dedos + controles rápidos de transporte y toggles */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-wrap items-end justify-between gap-2 p-3 sm:p-4">
-              {/* Leyenda fija de dedos */}
-              <div className="hidden flex-wrap items-center gap-2.5 rounded-2xl border border-white/12 bg-zinc-950/75 px-3 py-1.5 text-xs text-zinc-300 backdrop-blur-xl md:flex">
-                {FINGER_NUMBERS.map((num) => {
-                  const spec = FINGER_PALETTE[num]
-                  return (
-                    <span key={num} className="inline-flex items-center gap-1.5">
-                      <span
-                        className={`h-2.5 w-2.5 rounded-full ${spec.bgClass}`}
-                        aria-hidden="true"
-                      />
-                      <span className="font-semibold text-zinc-100">
-                        {num} {spec.label}
-                      </span>
-                    </span>
-                  )
-                })}
-              </div>
-
-              {/* Barra flotante compacta de transporte táctil dentro del Estudio */}
-              <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/14 bg-zinc-950/80 p-1.5 shadow-xl backdrop-blur-2xl">
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  aria-pressed={isPlaying}
-                  className={`flex h-11 min-w-[104px] items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-extrabold transition-all active:scale-95 ${
-                    isPlaying
-                      ? 'bg-amber-400 text-zinc-950 hover:bg-amber-300'
-                      : 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300'
-                  }`}
-                >
-                  {isPlaying ? 'Pausa' : 'Play'}
-                </button>
-
-                <div
-                  role="group"
-                  aria-label="Velocidad de práctica"
-                  className="flex items-center gap-0.5 rounded-xl border border-white/10 bg-black/45 p-0.5"
-                >
-                  {PLAYBACK_SPEEDS.map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      onClick={() => setSpeed(option)}
-                      aria-pressed={speed === option}
-                      className={`flex h-10 min-w-[48px] items-center justify-center rounded-lg px-2 text-xs font-extrabold transition-all ${
-                        speed === option
-                          ? 'bg-white text-zinc-950'
-                          : 'text-zinc-300 hover:bg-white/10 hover:text-white'
-                      }`}
-                    >
-                      {option}x
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={reset}
-                  aria-label="Reiniciar progresión"
-                  className="flex h-11 items-center justify-center rounded-xl border border-white/12 bg-white/8 px-3 text-xs font-bold text-zinc-200 hover:bg-white/15 active:scale-95"
-                >
-                  Reiniciar
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleCycleCamera}
-                  aria-label={`Cambiar cámara. Actual: ${activeCamera.label}`}
-                  className="hidden h-11 items-center justify-center rounded-xl border border-white/12 bg-white/8 px-3 text-xs font-bold text-zinc-100 hover:bg-white/15 active:scale-95 sm:flex"
-                >
-                  {activeCamera.shortLabel}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowDiagram2D((prev) => !prev)}
-                  aria-pressed={showDiagram2D}
-                  className={`flex h-11 items-center justify-center rounded-xl border px-3 text-xs font-bold transition-all active:scale-95 ${
-                    showDiagram2D
-                      ? 'border-white/50 bg-white text-zinc-950'
-                      : 'border-white/12 bg-white/8 text-zinc-300 hover:bg-white/15'
-                  }`}
-                >
-                  2D
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowLeftHand((prev) => !prev)}
-                  aria-pressed={showLeftHand}
-                  className={`hidden h-11 items-center justify-center rounded-xl border px-3 text-xs font-bold transition-all active:scale-95 lg:flex ${
-                    showLeftHand
-                      ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                      : 'border-white/12 bg-white/8 text-zinc-300 hover:bg-white/15'
-                  }`}
-                >
-                  {showLeftHand ? 'Mano izq.' : 'Esquema'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowRightHandGuide((prev) => !prev)}
-                  aria-pressed={showRightHandGuide}
-                  className={`hidden h-11 items-center justify-center rounded-xl border px-3 text-xs font-bold transition-all active:scale-95 xl:flex ${
-                    showRightHandGuide
-                      ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
-                      : 'border-white/12 bg-white/8 text-zinc-300 hover:bg-white/15'
-                  }`}
-                >
-                  Guía der.
-                </button>
-              </div>
-            </div>
           </section>
 
-          {/* Tira de rasgueo encapsulada estilo tarjeta glass iOS */}
-          <div className="overflow-hidden rounded-2xl border border-white/12 bg-zinc-900/70 backdrop-blur-2xl">
+          {/* Elemento flotante inferior #1: Controles de reproducción + toggles + tira de rasgueo sin duplicar */}
+          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 rounded-3xl border border-white/12 bg-zinc-900/82 px-3 py-2 shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-2xl lg:flex-nowrap">
+            {/* Controles de reproducción, cámara y toggles 2D / Mano / Guía */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={togglePlay}
+                aria-pressed={isPlaying}
+                className={`flex h-11 min-w-[96px] items-center justify-center gap-1.5 rounded-2xl px-4 text-sm font-extrabold transition-all active:scale-95 ${
+                  isPlaying
+                    ? 'bg-amber-400 text-zinc-950 hover:bg-amber-300'
+                    : 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300'
+                }`}
+              >
+                {isPlaying ? (
+                  <>
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-4 w-4 fill-current"
+                      aria-hidden="true"
+                    >
+                      <rect x="6" y="4" width="4" height="16" rx="1" />
+                      <rect x="14" y="4" width="4" height="16" rx="1" />
+                    </svg>
+                    <span>Pausa</span>
+                  </>
+                ) : (
+                  <>
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-4 w-4 fill-current"
+                      aria-hidden="true"
+                    >
+                      <path d="M6.5 4.8a1 1 0 0 1 1.52-.85l11.2 7.2a1 1 0 0 1 0 1.7l-11.2 7.2a1 1 0 0 1-1.52-.85V4.8Z" />
+                    </svg>
+                    <span>Play</span>
+                  </>
+                )}
+              </button>
+
+              <div
+                role="group"
+                aria-label="Velocidad de práctica"
+                className="flex h-11 items-center gap-0.5 rounded-2xl border border-white/10 bg-black/45 p-1"
+              >
+                {PLAYBACK_SPEEDS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setSpeed(option)}
+                    aria-pressed={speed === option}
+                    className={`flex h-full min-w-[46px] items-center justify-center rounded-xl px-2 text-xs font-extrabold transition-all ${
+                      speed === option
+                        ? 'bg-white text-zinc-950 shadow-sm'
+                        : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {option}x
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={reset}
+                aria-label="Reiniciar progresión"
+                title="Reiniciar progresión"
+                className="flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-white/12 bg-white/8 px-3 text-xs font-bold text-zinc-200 transition-all hover:bg-white/15 active:scale-95"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
+                <span className="hidden xl:inline">Reiniciar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCycleCamera}
+                aria-label={`Cambiar cámara. Actual: ${activeCamera.label}`}
+                title={`Vista: ${activeCamera.label}`}
+                className="flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-white/12 bg-white/8 px-3 text-xs font-bold text-zinc-100 transition-all hover:bg-white/15 active:scale-95"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4 text-zinc-300"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+                <span>{activeCamera.shortLabel}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowDiagram2D((prev) => !prev)}
+                aria-pressed={showDiagram2D}
+                className={`flex h-11 items-center justify-center rounded-2xl border px-3 text-xs font-extrabold transition-all active:scale-95 ${
+                  showDiagram2D
+                    ? 'border-white/50 bg-white text-zinc-950'
+                    : 'border-white/12 bg-white/8 text-zinc-300 hover:bg-white/15'
+                }`}
+              >
+                2D
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowLeftHand((prev) => !prev)}
+                aria-pressed={showLeftHand}
+                className={`flex h-11 items-center justify-center rounded-2xl border px-3 text-xs font-bold transition-all active:scale-95 ${
+                  showLeftHand
+                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                    : 'border-white/12 bg-white/8 text-zinc-300 hover:bg-white/15'
+                }`}
+              >
+                {showLeftHand ? 'Mano' : 'Esquema'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowRightHandGuide((prev) => !prev)}
+                aria-pressed={showRightHandGuide}
+                className={`flex h-11 items-center justify-center rounded-2xl border px-3 text-xs font-bold transition-all active:scale-95 ${
+                  showRightHandGuide
+                    ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
+                    : 'border-white/12 bg-white/8 text-zinc-300 hover:bg-white/15'
+                }`}
+              >
+                Guía
+              </button>
+            </div>
+
+            <div
+              className="hidden h-7 w-px bg-white/12 lg:block"
+              aria-hidden="true"
+            />
+
+            {/* Tira compacta de rasgueo integrada sin duplicar el selector */}
             <StrummingPattern
+              variant="inline"
               patternId={strummingPatternId}
               onSelectPattern={setStrummingPatternId}
               currentSubdivision={currentSubdivision}
               isPlaying={isPlaying}
-              isCollapsed={isStrummingCollapsed}
-              onToggleCollapse={() => setIsStrummingCollapsed((prev) => !prev)}
             />
           </div>
         </div>
@@ -558,11 +490,11 @@ export function App() {
         )}
       </main>
 
-      {/* Dock inferior flotante estilo iOS */}
-      <footer className="relative z-30 flex shrink-0 items-center justify-center px-3 pt-1 pb-2.5 sm:pb-3">
+      {/* Elemento flotante inferior #2: Cápsula de navegación centrada */}
+      <footer className="relative z-30 flex shrink-0 items-center justify-center px-3 pt-1.5 pb-2.5 sm:pb-3">
         <nav
           aria-label="Navegación principal"
-          className="flex items-center gap-1.5 rounded-full border border-white/14 bg-zinc-900/80 p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
+          className="flex items-center gap-1.5 rounded-full border border-white/14 bg-zinc-900/85 p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
         >
           {DOCK_ITEMS.map((item) => {
             const isSelected = activeTab === item.id
@@ -572,7 +504,7 @@ export function App() {
                 type="button"
                 onClick={() => handleSwitchTab(item.id)}
                 aria-current={isSelected ? 'page' : undefined}
-                className={`flex min-h-[46px] min-w-[82px] items-center justify-center gap-2 rounded-full px-4 text-xs font-extrabold transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-w-[126px] sm:text-sm ${
+                className={`flex min-h-[44px] min-w-[82px] items-center justify-center gap-2 rounded-full px-4 text-xs font-extrabold transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-w-[124px] sm:text-sm ${
                   isSelected
                     ? 'bg-white text-zinc-950 shadow-[0_4px_16px_rgba(255,255,255,0.28)]'
                     : 'text-zinc-300 hover:bg-white/10 hover:text-white'
@@ -581,7 +513,7 @@ export function App() {
                 {item.id === 'studio' && (
                   <svg
                     viewBox="0 0 24 24"
-                    className="h-4.5 w-4.5 shrink-0"
+                    className="h-4 w-4 shrink-0"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2"
@@ -595,7 +527,7 @@ export function App() {
                 {item.id === 'progress' && (
                   <svg
                     viewBox="0 0 24 24"
-                    className="h-4.5 w-4.5 shrink-0"
+                    className="h-4 w-4 shrink-0"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2"
@@ -609,7 +541,7 @@ export function App() {
                 {item.id === 'drill' && (
                   <svg
                     viewBox="0 0 24 24"
-                    className="h-4.5 w-4.5 shrink-0"
+                    className="h-4 w-4 shrink-0"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2"
@@ -626,7 +558,7 @@ export function App() {
                 {item.id === 'library' && (
                   <svg
                     viewBox="0 0 24 24"
-                    className="h-4.5 w-4.5 shrink-0"
+                    className="h-4 w-4 shrink-0"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2"

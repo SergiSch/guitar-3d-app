@@ -7,6 +7,7 @@ export type AppTabId = 'studio' | 'progress' | 'drill' | 'library'
 export interface DynamicIslandBarProps {
   activeTab: AppTabId
   activeChord: ChordDefinition
+  nextChordId: ChordId
   isPlaying: boolean
   currentBeat: number
   beatsPerChord: number
@@ -21,6 +22,7 @@ export interface DynamicIslandBarProps {
 export function DynamicIslandBar({
   activeTab,
   activeChord,
+  nextChordId,
   isPlaying,
   currentBeat,
   beatsPerChord,
@@ -48,10 +50,10 @@ export function DynamicIslandBar({
   }
 
   return (
-    <header className="pointer-events-none relative z-30 flex shrink-0 items-center justify-center px-3 pt-2.5 pb-1 sm:px-5 sm:pt-3">
-      {/* Cápsula flotante estilo Dynamic Island */}
-      <div className="pointer-events-auto flex w-full max-w-6xl items-center justify-between gap-2 rounded-full border border-white/12 bg-zinc-900/80 px-2.5 py-1.5 shadow-[0_12px_40px_rgba(0,0,0,0.55)] backdrop-blur-2xl sm:gap-3 sm:px-3.5">
-        {/* Izquierda: Identidad + Acorde activo + Pulso */}
+    <header className="pointer-events-none relative z-30 flex shrink-0 items-center justify-center px-3 pt-2.5 pb-1.5 sm:px-5 sm:pt-3">
+      {/* Única barra superior tipo Dynamic Island (sin duplicación debajo) */}
+      <div className="pointer-events-auto flex w-full max-w-6xl items-center justify-between gap-2 rounded-full border border-white/12 bg-zinc-900/85 px-2.5 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-2xl sm:gap-3 sm:px-3.5">
+        {/* Izquierda: Acorde activo + "Sig: X" + Indicador de pulso */}
         <div className="flex shrink-0 items-center gap-2.5 pl-1">
           <div
             className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-gradient-to-br from-zinc-800 to-zinc-950 text-white shadow-inner"
@@ -73,24 +75,27 @@ export function DynamicIslandBar({
             </svg>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <div className="leading-tight">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-black tracking-tight text-white">
+              <div className="flex items-center gap-2">
+                <span className="text-base font-black tracking-tight text-white">
                   {activeChord.id}
                 </span>
                 <span className="hidden text-xs font-medium text-zinc-400 md:inline">
                   {activeChord.name}
                 </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-200">
+                  Sig: {nextChordId}
+                </span>
               </div>
               <p className="text-[10px] font-semibold tracking-wide text-zinc-400">
-                {tabTitle[activeTab]} · {bpm} BPM
+                {tabTitle[activeTab]} · {bpm} BPM · {activeCamera.shortLabel}
               </p>
             </div>
 
-            {/* Indicador dinámico de pulso dentro de la isla */}
+            {/* Indicador de pulso 4/4 */}
             <div
-              className="hidden items-center gap-1 rounded-full border border-white/10 bg-black/40 px-2 py-1 lg:flex"
+              className="hidden items-center gap-1 rounded-full border border-white/10 bg-black/45 px-2.5 py-1.5 lg:flex"
               aria-label={`Pulso ${currentBeat} de ${beatsPerChord}`}
             >
               {beatNumbers.map((beat) => {
@@ -101,9 +106,11 @@ export function DynamicIslandBar({
                     className={`h-2 w-2 rounded-full transition-all duration-100 ${
                       active
                         ? beat === 1
-                          ? 'scale-125 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                          ? 'scale-125 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]'
                           : 'scale-110 bg-white'
-                        : 'bg-zinc-700'
+                        : beat === 1
+                          ? 'bg-emerald-500/35'
+                          : 'bg-zinc-700'
                     }`}
                   />
                 )
@@ -112,7 +119,7 @@ export function DynamicIslandBar({
           </div>
         </div>
 
-        {/* Centro: Selector rápido de acordes en Estudio (o indicador de sección) */}
+        {/* Centro: Selector rápido de acordes en Estudio */}
         {activeTab === 'studio' ? (
           <nav
             aria-label="Selector rápido de acordes"
@@ -127,7 +134,7 @@ export function DynamicIslandBar({
                   onClick={() => onSelectChord(chord.id)}
                   aria-pressed={isSelected}
                   aria-label={`Acorde ${chord.id} (${chord.name})`}
-                  className={`flex min-h-[38px] min-w-[46px] shrink-0 items-center justify-center rounded-full px-3 text-sm font-bold tracking-tight transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-w-[54px] sm:text-base ${
+                  className={`flex min-h-[36px] min-w-[44px] shrink-0 items-center justify-center rounded-full px-2.5 text-sm font-bold tracking-tight transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-w-[50px] ${
                     isSelected
                       ? 'bg-white text-zinc-950 shadow-[0_2px_12px_rgba(255,255,255,0.28)]'
                       : 'text-zinc-300 hover:bg-white/10 hover:text-white active:scale-95'
@@ -140,62 +147,74 @@ export function DynamicIslandBar({
           </nav>
         ) : (
           <div className="hidden items-center gap-2 rounded-full border border-white/10 bg-black/35 px-4 py-1.5 text-xs font-semibold text-zinc-300 sm:flex">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
+            <span
+              className="h-2 w-2 rounded-full bg-emerald-400"
+              aria-hidden="true"
+            />
             <span>Guitar 3D · {tabTitle[activeTab]}</span>
           </div>
         )}
 
-        {/* Derecha: Disparador iOS Control Center (Afinador, Manos, Cámara y PWA) */}
-        <button
-          type="button"
-          onClick={onOpenControlCenter}
-          aria-expanded={isControlCenterOpen}
-          aria-haspopup="dialog"
-          aria-label="Abrir Centro de Control: afinador, manos 3D, cámara y PWA"
-          className={`flex min-h-[42px] shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
-            isControlCenterOpen
-              ? 'border-white/40 bg-white text-zinc-950 shadow-lg'
-              : 'border-white/15 bg-white/8 text-zinc-100 hover:border-white/25 hover:bg-white/14'
-          }`}
-        >
-          <span
-            className={`h-2 w-2 rounded-full ${pwaDotClass}`}
-            title={pwaStatus.label}
-            aria-hidden="true"
-          />
-          <svg
-            viewBox="0 0 24 24"
-            className="h-4 w-4 shrink-0"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        {/* Derecha: Accesos directos a Afinador y Centro de Control */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenControlCenter}
+            aria-label="Abrir afinador con micrófono"
+            className="flex min-h-[40px] items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 text-xs font-bold text-emerald-200 transition-all hover:bg-emerald-500/25 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
           >
-            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-            <line x1="12" y1="19" x2="12" y2="22" />
-          </svg>
-          <span className="hidden md:inline">{activeCamera.shortLabel}</span>
-          <span className="hidden h-3.5 w-px bg-current opacity-25 sm:inline" aria-hidden="true" />
-          <svg
-            viewBox="0 0 24 24"
-            className="h-4 w-4 shrink-0"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+            <svg
+              viewBox="0 0 24 24"
+              className="h-4 w-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+            <span className="hidden md:inline">Afinador</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenControlCenter}
+            aria-expanded={isControlCenterOpen}
+            aria-haspopup="dialog"
+            aria-label="Abrir Centro de Control: manos 3D, cámara y PWA"
+            className={`flex min-h-[40px] items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+              isControlCenterOpen
+                ? 'border-white/50 bg-white text-zinc-950 shadow-lg'
+                : 'border-white/15 bg-white/8 text-zinc-100 hover:border-white/25 hover:bg-white/14'
+            }`}
           >
-            <line x1="4" y1="8" x2="20" y2="8" />
-            <circle cx="9" cy="8" r="2" fill="currentColor" />
-            <line x1="4" y1="16" x2="20" y2="16" />
-            <circle cx="15" cy="16" r="2" fill="currentColor" />
-          </svg>
-          <span className="hidden sm:inline">Control</span>
-        </button>
+            <span
+              className={`h-2 w-2 rounded-full ${pwaDotClass}`}
+              title={pwaStatus.label}
+              aria-hidden="true"
+            />
+            <svg
+              viewBox="0 0 24 24"
+              className="h-4 w-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="4" y1="8" x2="20" y2="8" />
+              <circle cx="9" cy="8" r="2" fill="currentColor" />
+              <line x1="4" y1="16" x2="20" y2="16" />
+              <circle cx="15" cy="16" r="2" fill="currentColor" />
+            </svg>
+            <span className="hidden sm:inline">Control</span>
+          </button>
+        </div>
       </div>
     </header>
   )

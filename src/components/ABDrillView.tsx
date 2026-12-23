@@ -215,7 +215,7 @@ export function ABDrillView({
                 ))}
               </div>
 
-              <ChordDiagram2D chord={CHORDS[chordA]} />
+              <ChordDiagram2D chord={CHORDS[chordA]} showLegend={false} />
             </div>
 
             {/* Tarjeta Acorde B */}
@@ -257,7 +257,7 @@ export function ABDrillView({
                 ))}
               </div>
 
-              <ChordDiagram2D chord={CHORDS[chordB]} />
+              <ChordDiagram2D chord={CHORDS[chordB]} showLegend={false} />
             </div>
           </div>
         </section>

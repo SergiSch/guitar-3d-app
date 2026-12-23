@@ -1,9 +1,10 @@
-import { FINGER_PALETTE } from '../data/chords'
+import { FINGER_NUMBERS, FINGER_PALETTE } from '../data/chords'
 import type { ChordDefinition, StringNumber } from '../types/guitar'
 
 export interface ChordDiagram2DProps {
   chord: ChordDefinition
   onClose?: () => void
+  showLegend?: boolean
 }
 
 // Orden visual clásico de caja de acordes: de izquierda (6ª Mi grave) a derecha (1ª Mi aguda)
@@ -39,16 +40,21 @@ function getFretY(fret: number): number {
   return GRID_TOP + (fret - 0.5) * FRET_HEIGHT
 }
 
-export function ChordDiagram2D({ chord, onClose }: ChordDiagram2DProps) {
+export function ChordDiagram2D({
+  chord,
+  onClose,
+  showLegend = true,
+}: ChordDiagram2DProps) {
   const fretLines = Array.from({ length: FRET_ROWS + 1 }, (_, idx) => idx)
+  const activeFingers = new Set(chord.fingers.map((f) => f.finger))
 
   return (
     <aside
       aria-label={`Diagrama 2D del acorde ${chord.id} (${chord.name})`}
-      className="pointer-events-auto flex w-[184px] flex-col rounded-2xl border border-zinc-700/90 bg-zinc-950/90 p-2.5 shadow-xl backdrop-blur-md sm:w-[196px]"
+      className="pointer-events-auto flex w-[192px] flex-col rounded-3xl border border-white/14 bg-zinc-950/88 p-3.5 shadow-[0_14px_40px_rgba(0,0,0,0.6)] backdrop-blur-2xl sm:w-[206px]"
     >
       {/* Cabecera compacta */}
-      <div className="mb-1 flex items-center justify-between gap-2 px-1">
+      <div className="mb-1 flex items-center justify-between gap-2 px-0.5">
         <div className="flex items-baseline gap-1.5">
           <span className="text-base font-black tracking-tight text-white">
             {chord.id}
@@ -64,7 +70,7 @@ export function ChordDiagram2D({ chord, onClose }: ChordDiagram2DProps) {
             onClick={onClose}
             aria-label="Ocultar diagrama 2D"
             title="Ocultar diagrama 2D"
-            className="flex h-6 w-6 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100"
+            className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-400 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             <svg
               viewBox="0 0 24 24"
@@ -91,17 +97,15 @@ export function ChordDiagram2D({ chord, onClose }: ChordDiagram2DProps) {
           .map((f) => `dedo ${f.finger} cuerda ${f.string} traste ${f.fret}`)
           .join(', ')}`}
       >
-        {/* Fondo sutil del diapasón */}
         <rect
           x={GRID_LEFT}
           y={GRID_TOP}
           width={GRID_RIGHT - GRID_LEFT}
           height={GRID_BOTTOM - GRID_TOP}
-          rx={3}
-          fill="#18181b"
+          rx={4}
+          fill="#141418"
         />
 
-        {/* Trastes horizontales */}
         {fretLines.map((row) => {
           const y = GRID_TOP + row * FRET_HEIGHT
           if (row === 0) return null
@@ -118,7 +122,6 @@ export function ChordDiagram2D({ chord, onClose }: ChordDiagram2DProps) {
           )
         })}
 
-        {/* Números de traste a la izquierda (1–4) */}
         {[1, 2, 3, 4].map((fretNum) => (
           <text
             key={`fret-label-${fretNum}`}
@@ -133,7 +136,6 @@ export function ChordDiagram2D({ chord, onClose }: ChordDiagram2DProps) {
           </text>
         ))}
 
-        {/* 6 cuerdas verticales (6ª a 1ª) con grosor progresivo */}
         {STRINGS_LEFT_TO_RIGHT.map((str) => {
           const x = getStringX(str.number)
           const isMuted = chord.mutedStrings.includes(str.number)
@@ -147,7 +149,6 @@ export function ChordDiagram2D({ chord, onClose }: ChordDiagram2DProps) {
                 stroke={isMuted ? '#3f3f46' : '#a1a1aa'}
                 strokeWidth={str.strokeWidth}
               />
-              {/* Nombre de cuerda al pie */}
               <text
                 x={x}
                 y={GRID_BOTTOM + 16}
@@ -162,7 +163,7 @@ export function ChordDiagram2D({ chord, onClose }: ChordDiagram2DProps) {
           )
         })}
 
-        {/* Barra de cejilla (nut) más gruesa en la parte superior */}
+        {/* Barra de cejilla (nut) más gruesa */}
         <rect
           x={GRID_LEFT - 1.5}
           y={GRID_TOP - 4}
@@ -172,7 +173,7 @@ export function ChordDiagram2D({ chord, onClose }: ChordDiagram2DProps) {
           fill="#f4f4f5"
         />
 
-        {/* Indicadores superiores: O (cuerda al aire) y X (cuerda muteada) */}
+        {/* Indicadores superiores O / X */}
         {STRINGS_LEFT_TO_RIGHT.map((str) => {
           const x = getStringX(str.number)
           const y = 16
@@ -205,14 +206,16 @@ export function ChordDiagram2D({ chord, onClose }: ChordDiagram2DProps) {
           return null
         })}
 
-        {/* Círculos de dedos con la paleta fija y el número centrado */}
+        {/* Círculos de dedos con la paleta fija */}
         {chord.fingers.map((placement) => {
           const cx = getStringX(placement.string)
           const cy = getFretY(placement.fret)
           const spec = FINGER_PALETTE[placement.finger]
 
           return (
-            <g key={`finger-${placement.finger}-${placement.string}-${placement.fret}`}>
+            <g
+              key={`finger-${placement.finger}-${placement.string}-${placement.fret}`}
+            >
               <circle
                 cx={cx}
                 cy={cy}
@@ -235,6 +238,35 @@ export function ChordDiagram2D({ chord, onClose }: ChordDiagram2DProps) {
           )
         })}
       </svg>
+
+      {/* Leyenda compacta integrada de dedos 1–4 */}
+      {showLegend && (
+        <div
+          aria-label="Leyenda de dedos"
+          className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-1 border-t border-white/10 pt-2 text-[10px]"
+        >
+          {FINGER_NUMBERS.map((num) => {
+            const spec = FINGER_PALETTE[num]
+            const isUsed = activeFingers.has(num)
+            return (
+              <span
+                key={num}
+                className={`inline-flex items-center gap-1.5 transition-opacity ${
+                  isUsed ? 'opacity-100' : 'opacity-40'
+                }`}
+              >
+                <span
+                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${spec.bgClass}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate font-semibold text-zinc-200">
+                  {num} {spec.label}
+                </span>
+              </span>
+            )
+          })}
+        </div>
+      )}
     </aside>
   )
 }
