@@ -58,6 +58,8 @@ export function App() {
     useState<StrummingPatternId>('pop-4-4')
   const [isStrummingCollapsed, setIsStrummingCollapsed] =
     useState<boolean>(false)
+  const [showLeftHand, setShowLeftHand] = useState<boolean>(true)
+  const [showRightHandGuide, setShowRightHandGuide] = useState<boolean>(false)
 
   const playback = useChordPlayback()
   const pwaStatus = usePwaStatus()
@@ -136,6 +138,16 @@ export function App() {
 
       if (key === 'd') {
         setShowDiagram2D((prev) => !prev)
+        return
+      }
+
+      if (key === 'l') {
+        setShowLeftHand((prev) => !prev)
+        return
+      }
+
+      if (key === 'g') {
+        setShowRightHandGuide((prev) => !prev)
         return
       }
 
@@ -457,6 +469,10 @@ export function App() {
                 isPlaying={isPlaying}
                 speed={speed}
                 currentBeat={currentBeat}
+                currentSubdivision={currentSubdivision}
+                strummingPatternId={strummingPatternId}
+                showLeftHand={showLeftHand}
+                showRightHandGuide={showRightHandGuide}
               />
             </Suspense>
           </div>
@@ -560,8 +576,51 @@ export function App() {
               </span>
             </div>
 
-            <div className="hidden rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-3 py-1.5 text-xs text-zinc-400 backdrop-blur-sm lg:block">
-              Arrastra para rotar · Pellizca o rueda para zoom
+            {/* Interruptores discretos de Mano izq. (Mano 3D / Esquema) y Guía der. */}
+            <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-zinc-800/90 bg-zinc-950/80 p-1 text-xs backdrop-blur-sm">
+              <button
+                type="button"
+                onClick={() => setShowLeftHand((prev) => !prev)}
+                aria-pressed={showLeftHand}
+                title={
+                  showLeftHand
+                    ? 'Modo Mano 3D activo (pulsa para cambiar a Esquema)'
+                    : 'Modo Esquema activo (pulsa para mostrar Mano izquierda 3D)'
+                }
+                className={`flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 ${
+                  showLeftHand
+                    ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
+                    : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    showLeftHand ? 'bg-emerald-400' : 'bg-zinc-500'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{showLeftHand ? 'Mano izq.' : 'Esquema'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowRightHandGuide((prev) => !prev)}
+                aria-pressed={showRightHandGuide}
+                title="Mostrar u ocultar guía 3D de rasgueo (mano derecha / púa)"
+                className={`flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-100 ${
+                  showRightHandGuide
+                    ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
+                    : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-500 hover:text-zinc-100'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    showRightHandGuide ? 'bg-sky-400' : 'bg-zinc-600'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Guía der.</span>
+              </button>
             </div>
           </div>
         </section>

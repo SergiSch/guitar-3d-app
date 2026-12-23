@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { type ComponentRef, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { FINGER_NUMBERS, FINGER_PALETTE } from '../data/chords'
+import type { StrummingPatternId } from '../data/strumming'
 import type {
   CameraPresetId,
   ChordDefinition,
@@ -11,6 +12,25 @@ import type {
   PlaybackSpeed,
   StringNumber,
 } from '../types/guitar'
+import {
+  FRET_COUNT,
+  FRETBOARD_END_X,
+  FRETBOARD_THICKNESS,
+  getFretCenterX,
+  getFretX,
+  getHalfWidthAtX,
+  getNeckDepthAtX,
+  getPlacementCoordinates,
+  getStringYAtX,
+  HEADSTOCK_LENGTH,
+  NUT_HALF_WIDTH,
+  NUT_X,
+  STRING_Z_AT_END,
+  STRING_Z_AT_NUT,
+  END_HALF_WIDTH,
+} from '../utils/neckGeometry'
+import { LeftHand3D } from './LeftHand3D'
+import { RightHandGuide3D } from './RightHandGuide3D'
 
 export interface GuitarNeck3DProps {
   chord: ChordDefinition
@@ -20,20 +40,11 @@ export interface GuitarNeck3DProps {
   isPlaying: boolean
   speed: PlaybackSpeed
   currentBeat: number
+  currentSubdivision: number
+  strummingPatternId: StrummingPatternId
+  showLeftHand: boolean
+  showRightHandGuide: boolean
 }
-
-// Dimensiones del mástil en unidades de escena (eje X = largo, eje Y = ancho, eje +Z = frente del diapasón)
-const FRET_COUNT = 12
-const SCALE_LENGTH = 14.0
-const NUT_X = -3.5
-const FRETBOARD_END_X = 3.95
-const HEADSTOCK_LENGTH = 1.25
-const NUT_HALF_WIDTH = 0.58
-const END_HALF_WIDTH = 0.74
-const EDGE_MARGIN = 0.11
-const FRETBOARD_THICKNESS = 0.14
-const STRING_Z_AT_NUT = 0.058
-const STRING_Z_AT_END = 0.072
 
 const SINGLE_INLAY_FRETS = [3, 5, 7, 9] as const
 const DOUBLE_INLAY_FRET = 12
@@ -75,52 +86,6 @@ const CAMERA_POSES: Readonly<Record<CameraPresetId, CameraPose>> = {
     position: [-1.15, 0.55, -6.1],
     target: [-1.25, 0.0, -0.25],
   },
-}
-
-function getFretX(fret: number): number {
-  if (fret <= 0) return NUT_X
-  return NUT_X + SCALE_LENGTH * (1 - Math.pow(2, -fret / 12))
-}
-
-function getFretCenterX(fret: number, bias = 0.5): number {
-  const prevX = getFretX(fret - 1)
-  const currX = getFretX(fret)
-  return prevX + (currX - prevX) * bias
-}
-
-function getHalfWidthAtX(x: number): number {
-  const t = THREE.MathUtils.clamp(
-    (x - NUT_X) / (FRETBOARD_END_X - NUT_X),
-    0,
-    1,
-  )
-  return NUT_HALF_WIDTH + t * (END_HALF_WIDTH - NUT_HALF_WIDTH)
-}
-
-function getNeckDepthAtX(x: number): number {
-  const t = THREE.MathUtils.clamp(
-    (x - NUT_X) / (FRETBOARD_END_X - NUT_X),
-    0,
-    1,
-  )
-  return 0.38 + t * 0.12
-}
-
-function getStringYAtX(stringNumber: StringNumber, x: number): number {
-  // Cuerda 6 (Mi grave) arriba (+Y), cuerda 1 (Mi agudo) abajo (-Y)
-  const idx = 6 - stringNumber
-  const normalized = 1 - (2 * idx) / 5
-  const spanHalf = getHalfWidthAtX(x) - EDGE_MARGIN
-  return normalized * spanHalf
-}
-
-function getStringZAtX(x: number): number {
-  const t = THREE.MathUtils.clamp(
-    (x - NUT_X) / (FRETBOARD_END_X - NUT_X),
-    0,
-    1,
-  )
-  return STRING_Z_AT_NUT + t * (STRING_Z_AT_END - STRING_Z_AT_NUT)
 }
 
 function createWoodTexture(
@@ -341,15 +306,6 @@ function computeCylinderTransform(
   }
 }
 
-function getPlacementCoordinates(
-  placement: FingerPlacement,
-): [number, number, number] {
-  const x = getFretCenterX(placement.fret, 0.55)
-  const y = getStringYAtX(placement.string, x)
-  const z = getStringZAtX(x) + 0.045
-  return [x, y, z]
-}
-
 interface AnimatedFingerMarkerProps {
   finger: FingerNumber
   placement: FingerPlacement | undefined
@@ -359,6 +315,7 @@ interface AnimatedFingerMarkerProps {
   isPlaying: boolean
   speed: PlaybackSpeed
   currentBeat: number
+  showNumericCap: boolean
 }
 
 function AnimatedFingerMarker({
@@ -370,6 +327,7 @@ function AnimatedFingerMarker({
   isPlaying,
   speed,
   currentBeat,
+  showNumericCap,
 }: AnimatedFingerMarkerProps) {
   const groupRef = useRef<THREE.Group>(null)
   const bodyMatRef = useRef<THREE.MeshStandardMaterial>(null)
@@ -535,8 +493,8 @@ function AnimatedFingerMarker({
         />
       </mesh>
 
-      {/* Cara superior con número de dedo de alto contraste */}
-      {texture && (
+      {/* Cara superior con número de dedo de alto contraste (en modo Esquema; en Mano 3D el número va en la yema) */}
+      {texture && showNumericCap && (
         <mesh position={[0, 0, 0.03]}>
           <circleGeometry args={[0.083, 32]} />
           <meshBasicMaterial map={texture} transparent />
@@ -753,6 +711,10 @@ function GuitarNeckScene({
   isPlaying,
   speed,
   currentBeat,
+  currentSubdivision,
+  strummingPatternId,
+  showLeftHand,
+  showRightHandGuide,
 }: GuitarNeck3DProps) {
   const fretboardGeometry = useMemo(() => createTaperedFretboardGeometry(), [])
   const neckBackGeometry = useMemo(() => createRoundedNeckBackGeometry(), [])
@@ -1021,9 +983,29 @@ function GuitarNeckScene({
               isPlaying={isPlaying}
               speed={speed}
               currentBeat={currentBeat}
+              showNumericCap={!showLeftHand}
             />
           )
         })}
+
+        {/* Mano izquierda 3D procedural con falanges, palma y pulgar trasero */}
+        {showLeftHand && (
+          <LeftHand3D
+            chord={chord}
+            speed={speed}
+            fingerTextures={fingerTextures}
+          />
+        )}
+
+        {/* Guía 3D opcional de mano derecha / púa sincronizada con el rasgueo */}
+        {showRightHandGuide && (
+          <RightHandGuide3D
+            patternId={strummingPatternId}
+            currentSubdivision={currentSubdivision}
+            isPlaying={isPlaying}
+            speed={speed}
+          />
+        )}
 
         {/* Indicadores de cuerdas al aire (aro verde) y muteadas (X roja) junto a la cejilla */}
         {ALL_STRINGS.map((str) => {
